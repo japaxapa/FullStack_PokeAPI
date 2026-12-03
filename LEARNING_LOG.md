@@ -1,0 +1,115 @@
+# LEARNING LOG
+
+## 2026-12-02 — Initial setup (issues 1–5)
+
+### What I built
+
+This is the start of a project created to be able to run using opencode and an AI
+model. The first part was configuring the project and folder structure: I split
+the repo into `frontend/` and `backend/`, then created the backend config and files.
+
+The restructure into a monorepo was deliberate. Some files are used by both sides
+(README, CONTEXT, docker-compose), and there's a real need to keep frontend files
+separate from backend files without losing the shared root.
+
+Next I wrote `CONTEXT.md`, a simple vocabulary file defining the core terms (User,
+Team, Pokémon, Cache). It's short, but it pins down real decisions I'd otherwise
+forget or contradict later: users authenticate and may sign up via Google (matched
+by email, not duplicated), each user can have multiple teams, a team allows
+duplicate Pokémon, Pokémon themselves are read-only species (no instances, no
+leveling), and a cache is required by PokéAPI's fair-use rules.
+
+Then I set up PostgreSQL via `docker-compose.yml` and configured the Spring
+datasource to talk to it. The verification was `docker compose exec db psql ...
+-c "\dt"`, which returned "Did not find any relations." That empty result actually
+proved three things at once: Docker can exec into the container, `psql`
+authenticates with the configured credentials, and the database exists and is
+queryable. Empty is the correct outcome for a fresh DB.
+
+Finally I proved the full JPA stack with a throwaway `TestEntity` + repository +
+`@SpringBootTest` test. The log line `Hibernate: insert into test_entity (name)
+values (?)` is the proof: Hibernate generated SQL from the entity and executed it
+against Postgres. Two separate proofs, actually — the table *existing* is
+Hibernate's DDL, and the insert is the repository *using* it. After the test
+passed, I deleted the entity, repository, and test, and dropped the table
+manually. Keeping a working test entity would have meant dead code plus an orphan
+table in the DB with no matching entity, which future-me would have to reverse-
+engineer. (`ddl-auto=update` does not "create every time" — it creates only if
+missing; the real cost of keeping it is the orphan table, not repeated DDL.)
+
+### What I learned
+
+- **Annotations are metadata, not behavior.** `@Entity`, `@Cacheable`,
+  `@SpringBootApplication` do nothing by themselves. Something has to read them
+  and act. For `@Entity`, that reader is Hibernate at startup; for
+  `@SpringBootApplication`, it's Spring Boot; for `@Autowired`, it's Spring's
+  dependency-injection container.
+
+- **`@Autowired` is dependency injection.** The Spring container already built
+  the object (e.g. the generated repository implementation, which has no
+  user-written implementation class), and `@Autowired` asks for it. I used field
+  injection in the test, but real code should prefer constructor injection
+  because it makes dependencies explicit and `final`.
+
+- **`@Cacheable` works through a proxy, and that explains its main pitfall.**
+  Spring wraps the bean in a proxy; the proxy checks the cache before delegating.
+  Calling the method from *inside the same class* (`this.getPokemon(...)`) bypasses
+  the proxy, so the cache never runs. That's "self-invocation."
+
+- **`ddl-auto=update` reconciles entities against the DB.** On each startup,
+  Hibernate compares each `@Entity` to its table and issues `CREATE TABLE` /
+  `ALTER TABLE` to match. It cannot tell a rename from a drop-plus-add, so a
+  field rename loses data. That's why it's dev-only; prod uses explicit
+  migrations.
+
+- **Docker Compose beats a direct install for this.** Reproducible version
+  (`postgres:16-alpine`, never `latest`), isolated from the Windows install, and
+  disposable (`down -v` resets). The named volume persists data across restarts
+  without me managing files by hand.
+
+- **Warnings are not errors.** The Mockito warning ("self-attaching to enable the
+  inline-mock-maker") is about Mockito dynamically loading a ByteBuddy agent; it
+  will become an error in a future JDK, but today it's informational and did not
+  affect the test. The test passed because it didn't actually use Mockito — the
+  starter brought it in, and the test framework initialized it.
+
+### What confused me / what I still don't understand
+
+- **Dependency injection, beyond the one-line definition.** I get that Spring
+  builds and manages objects and `@Autowired` asks for one. I do *not* yet have a
+  feel for constructor injection vs. field injection, or when a bean needs an
+  interface vs. a concrete class. Needs reading before I write the first
+  `@Service` / `@Controller`.
+
+- **Self-invocation in practice.** I understand the mechanism (no proxy = no
+  cache). I don't yet know *when* I'll hit it, or what the cleanest fix is
+  (inject the bean into itself vs. split it out). Watch for it when building the
+  Pokémon service.
+
+- **`@Transactional` and `@SpringBootTest`.** I know they made the test pass, and
+  I know `@Transactional` on a test rolls back the insert so the DB stays clean.
+  I do *not* understand when to reach for `@Transactional` on a service method,
+  or when to use a slice test (`@DataJpaTest`) instead of the full
+  `@SpringBootTest`. Needs reading before the first real test.
+
+- **`@Data` on JPA entities is a mild footgun, and I only half-understand why.**
+  Lombok generates `equals`/`hashCode` over all fields including `id`. An entity
+  has `id == null` before persist and non-null after, so "same row" can be
+  unequal-then-equal, breaking `Set` behavior and dirty-checking. Convention:
+  use `@Getter`/`@Setter` and hand-write `equals`/`hashCode` on `id` only.
+
+- **The meta-confusion: the surface area is huge.** Maven libraries, Spring
+  annotations, Hibernate behavior, Docker, Lombok — each has its own vocabulary.
+  It feels like you need to absorb all of it before using any of it. This is
+  probably unavoidable at the start; the log is how I keep track of what's
+  actually solid vs. what I nodded along to.
+
+### What I'd do differently
+
+**Differently:**
+- Commit to `main` only once by accident (issue 2) — branch first, every time.
+- Delete a throwaway test entity *in the same PR* as the verification, not after
+  committing it. The two-commit approach works, but I should've planned it.
+- Read the source of truth (Spring docs) for `@Autowired` / `@Transactional`
+  *before* using them in real code, not after. The test was fine, but I should
+  not carry "I don't know what this annotation does" into `User`/`Team`.
