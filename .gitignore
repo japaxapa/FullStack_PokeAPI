@@ -1,6 +1,7 @@
+# ---------- Java / Maven ----------
 HELP.md
 target/
-.mvn/wrapper/maven-wrapper.jar
+!.mvn/wrapper/maven-wrapper.jar
 !**/src/main/**/target/
 !**/src/test/**/target/
 
@@ -32,5 +33,25 @@ build/
 ### VS Code ###
 .vscode/
 
-# Docker
+# ---------- Node / frontend ----------
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.pnpm-store/
+dist/
+dist-ssr/
+*.local
+
+# ---------- Environment / secrets ----------
+.env
+.env.local
+.env.*.local
+
+# ---------- OS junk ----------
+.DS_Store
+Thumbs.db
+
+# ---------- Docker ----------
 postgres_data/
