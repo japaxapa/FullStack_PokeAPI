@@ -1,119 +1,86 @@
-# Pocket Tamer — FullStack PokéAPI
+# PocketTamer
 
-Pocket Tamer is an early-stage backend scaffold for a Pokémon team-builder application. The project concept is to let users look up Pokémon through PokéAPI and create teams containing up to six Pokémon.
+A full-stack Pokémon team builder. Users look up Pokémon via
+[PokéAPI](https://pokeapi.co/), build teams of up to six, and (eventually)
+compare teams against each other. Pokémon data is cached locally per PokéAPI's
+fair-use policy; teams are stored in PostgreSQL.
 
-> **Implementation status:** Backend scaffold only. The repository currently contains the Spring Boot application entry point, a placeholder Pokémon DTO, and initial cache configuration. There are no implemented REST endpoints, PokéAPI client/service, persistence entities, repositories, authentication flows, or frontend application yet.
+> **Status:** early scaffold. The backend skeleton, PostgreSQL via Docker, and
+> JPA plumbing are verified working. No features (endpoints, entities, auth,
+> frontend) are implemented yet.
 
-## Project Concept
-
-The accompanying project notes define the intended product:
-
-- Look up Pokémon species and display selected details such as name, types, sprite, and ID.
-- Cache PokéAPI responses locally to reduce repeated external requests.
-- Register and authenticate users with email/password and Google OAuth2.
-- Allow each user to create and manage teams of up to six Pokémon.
-- Make teams publicly readable while restricting edits to their owner.
-
-These are planned capabilities described in `CONTEXT.md` and `Plan.md`; they are not currently implemented in the source code.
-
-## Current Repository Contents
-
-- Spring Boot application entry point.
-- Placeholder `PokemonDTO` annotated with Spring Cache's `@Cacheable`; it does not yet fetch or map Pokémon data.
-- Caffeine configured as the cache provider, with a maximum size of 500 entries and a 24-hour write expiration.
-- PostgreSQL JDBC driver and Spring Data JPA dependencies included for planned persistence.
-- A Spring Boot context-load test.
-
-### Important implementation notes
-
-- The application currently excludes datasource and Hibernate JPA auto-configuration because the database is not configured yet.
-- No frontend code is present in the repository.
-- No API routes or controllers are implemented, so there is no Pokémon or team endpoint to call yet.
-- The cache annotation is currently on a placeholder DTO class; the planned cache behavior belongs on the future service method that calls PokéAPI.
-
-## Tech Stack
+## Stack
 
 | Area | Technologies |
 | --- | --- |
 | Language | Java 25 |
-| Framework | Spring Boot 4.2.0 |
+| Framework | Spring Boot 4.2 |
 | Web | Spring MVC |
-| Persistence (dependencies added; not configured) | Spring Data JPA, PostgreSQL JDBC |
+| Persistence | Spring Data JPA, PostgreSQL 16 |
 | Validation | Spring Boot Validation |
-| Caching | Spring Cache, Caffeine |
+| Caching | Spring Cache, Caffeine (planned — not yet wired) |
 | Boilerplate reduction | Lombok |
-| Build | Maven, Maven Wrapper |
+| Build | Maven (wrapper committed) |
 | Testing | JUnit 5, Spring Boot Test |
+| Infra | Docker Compose (Postgres) |
 
-## Requirements
+## Project layout
 
-- JDK 25 or newer.
-- Internet access will be required for the planned PokéAPI integration, but the current scaffold does not make external API calls.
-- PostgreSQL is planned but is not required to start the current application because datasource/JPA auto-configuration is disabled.
-
-## Getting Started
-
-Run the backend from the `backend/` directory.
-
-### Windows
-
-```powershell
-.\mvnw.cmd spring-boot:run
+```text
+PocketTamer/
+├── backend/               Spring Boot application
+├── frontend/              (empty — will be scaffolded)
+├── CONTEXT.md             Domain vocabulary (User, Team, Pokémon, Cache)
+├── LEARNING_LOG.md        Per-session learning notes
+├── Plan.md                Product roadmap and development plan
+├── docker-compose.yml     PostgreSQL for local dev
+├── .gitignore
+└── README.md
 ```
 
-### macOS / Linux
+## Getting started
+
+### Prerequisites
+
+- Java 25+
+- Docker Desktop (with WSL2 backend on Windows)
+
+### Run locally
 
 ```bash
-./mvnw spring-boot:run
+# 1. Start PostgreSQL
+docker compose up -d
+
+# 2. Start the backend
+cd backend
+./mvnw spring-boot:run        # Windows: .\mvnw.cmd spring-boot:run
 ```
 
-The Spring Boot application is configured to use port `8081`. At this stage, it starts the application context but does not expose application-specific REST endpoints.
+The backend starts on `http://localhost:8081`. The root path returns a whitelabel
+404 until the first controller is added — that's expected.
+
+### Stop PostgreSQL
+
+```bash
+docker compose down           # keep data
+docker compose down -v        # wipe data
+```
 
 ### Run tests
 
-From the `backend/` directory:
-
 ```bash
-./mvnw test
+cd backend
+./mvnw test                   # Windows: .\mvnw.cmd test
 ```
 
-On Windows, use `mvnw.cmd test`.
-
-The current test suite contains only an application context-load test; there are no feature-level tests yet.
-
-## Project Structure
-
-```text
-FullStack_PokeAPI/
-├── backend/
-│   ├── src/
-│   │   ├── main/
-│   │   │   ├── java/com/example/pocket_tamer/
-│   │   │   │   └── dto/       # Placeholder Pokémon DTO
-│   │   │   └── resources/     # Spring Boot and cache configuration
-│   │   └── test/              # Application context test
-│   ├── .mvn/                  # Maven Wrapper configuration
-│   └── pom.xml
-├── CONTEXT.md                 # Planned domain vocabulary and rules
-└── Plan.md                    # Product roadmap and learning plan
-```
-
-## Planned Development
-
-The project plan proposes the following implementation sequence:
-
-1. Implement a PokéAPI client and a Pokémon search/detail endpoint with DTO mapping and error handling.
-2. Add a persistent cache strategy and configure PostgreSQL.
-3. Implement user registration and authentication.
-4. Build team creation and management with owner permissions and a six-member limit.
-5. Add a frontend for Pokémon search and team editing.
-6. Consider optional team sharing and battle simulation.
+No feature-level tests exist yet.
 
 ## Documentation
 
-- `CONTEXT.md` defines the intended User, Team, Pokémon, and Cache domain concepts.
-- `Plan.md` describes the proposed architecture, technology choices, development sequence, and learning workflow.
+- [`CONTEXT.md`](./CONTEXT.md) — what "User", "Team", "Pokémon", "Cache" mean
+- [`Plan.md`](./Plan.md) — proposed architecture and development sequence
+- [`LEARNING_LOG.md`](./LEARNING_LOG.md) — per-session notes on what was built and learned
 
----
+## License
 
-**Status:** Early backend scaffold / learning project. Core product functionality is planned but not implemented.
+TBD.
