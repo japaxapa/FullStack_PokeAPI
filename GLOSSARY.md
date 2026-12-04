@@ -28,17 +28,17 @@ Google OAuth2.
 A named collection of up to six Pokémon, owned by exactly one User.
 
 - **Owner:** exactly one User. A Team cannot exist without an owner.
-- **Name:** human-readable. Defaults to an auto-generated name
-  ("Team #1", "Team #2", … per user) if the client doesn't supply one.
+- **Name:** human-readable. Defaults to "New team" if the client
+  doesn't supply one.
 - **Members:** 0–6 Pokémon, referenced by PokéAPI id. **Duplicates allowed**
   (a team may contain Pikachu twice). Order is meaningful — a team is an
   ordered list, not a set.
 - **Visibility:** public read, owner-only write. Any client can `GET` any
   team; only the owner can `POST`/`PUT`/`DELETE`. There is no "private team"
   concept in v1.
-- **Storage:** a join table `team_pokemon(team_id, pokemon_api_id, position)`.
-  The `position` column (0–5) preserves order. Pokémon data itself is not
-  stored — it's fetched from PokéAPI (and cached) by `pokemon_api_id`.
+- **Storage:** members are stored as an ordered list of slots (positions
+  0–5), each referencing a PokéAPI id. Pokémon data itself is not stored —
+  it's fetched from PokéAPI (and cached) by `pokemon_api_id`.
 - **Validation:** the service layer rejects adding a 7th member. The DB has no
   hard cap (enforcing "≤ 6" in SQL is awkward and not worth it).
 
