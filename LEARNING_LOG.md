@@ -113,3 +113,54 @@ missing; the real cost of keeping it is the orphan table, not repeated DDL.)
 - Read the source of truth (Spring docs) for `@Autowired` / `@Transactional`
   *before* using them in real code, not after. The test was fine, but I should
   not carry "I don't know what this annotation does" into `User`/`Team`.
+
+## 2026-12-07 — Verify and fix DataSource auto-configuration exclusion (issue #26)
+
+### What I did
+
+`application.properties` excluded `DataSourceAutoConfiguration` while JPA clearly
+needs a DataSource — was it load-bearing, stale, or silently broken? Verdict:
+**stale and silently broken**.
+
+Spring Boot 4 moved the class to
+`org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration` (it now
+ships in the `spring-boot-jdbc` jar), so the old name no longer exists on the
+classpath. Spring's `checkExcludedClasses` only rejects exclusions it can find
+(`ClassUtils.isPresent(...)`); an absent class is dropped with no error and no
+log line — so the exclusion never applied, and Hikari connected to Postgres all
+along.
+
+Proved it in both directions: re-pointing the exclusion at the correct class
+name failed with `NoSuchBeanDefinitionException: No qualifying bean of type 'javax.sql.DataSource'`
+(exclusions work when named right), then removing the line went green again.
+Added `dataSourceConnectsToPostgres()` because `contextLoads` can't catch this —
+with no DataSource, JPA backs off quietly and the context still loads.
+
+Commits: `b5526bd` (test), `9211361` (exclusion removed), `ffd815a` (README —
+tests need Docker up). PR: #58.
+
+### What went wrong
+
+Tests suddenly failed with
+`Unable to determine Dialect without JDBC metadata` and I briefly suspected my
+own change. The Postgres container had stopped between sessions —
+`docker compose ps` was empty; `docker compose up -d` fixed it. A real
+infrastructure failure and an intentional red test look identical in the
+output; check the container before re-reading stack traces.
+
+### What I learned
+
+- **The conclusion I came to:** application.properties referenced a class that
+  Spring Boot 4 moved, so the exclusion was being ignored — it was removed, and
+  the connection to the DB is now tested directly. Sharpened in three ways:
+  it's a property value, not an import; the class was *moved*, not changed; and
+  "ignored" is literal — Spring silently drops exclusions it can't find.
+- **A config line that silently does nothing is worse than one that errors.**
+  The only way to know was to test the mechanism: with the correct class name
+  the DataSource bean disappears; with the stale name it was never excluded.
+
+### What confused me / what I still don't understand
+
+- Whether my read was plausible at all — I had the shape of it ("name changed
+  in Boot 4 → exclusion ignored") but wasn't confident it was the real
+  mechanism. It was, with the sharpenings above.

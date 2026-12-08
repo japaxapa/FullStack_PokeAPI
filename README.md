@@ -73,6 +73,9 @@ cd backend
 ./mvnw test                   # Windows: .\mvnw.cmd test
 ```
 
+Requires PostgreSQL to be running (`docker compose up -d`): the Spring context
+boots against the real database, so tests fail without it.
+
 No feature-level tests exist yet.
 
 ## Documentation
