@@ -164,3 +164,72 @@ output; check the container before re-reading stack traces.
 - Whether my read was plausible at all — I had the shape of it ("name changed
   in Boot 4 → exclusion ignored") but wasn't confident it was the real
   mechanism. It was, with the sharpenings above.
+
+## 2026-12-08 — Restructure packages by feature/domain (issue #27)
+
+### What I did
+
+Moved the backend off the Initializr flat layout into feature/domain packages
+per Plan.md section III: `PokemonDTO` went from `com.example.pocket_tamer.dto`
+to `com.example.pocket_tamer.pokemon.dto` (package declaration updated, no
+other line touched), and `config/`, `user/`, `team/` were created as
+placeholders. Git can't track empty directories, so those three exist as
+one-line `package-info.java` files — decided with the agent *before* the
+commit, not after.
+
+Commits: `e62347c` (move), `d9e8a1a` (glossary fix found by code review).
+PR: #59.
+
+Evidence: `mvnw compile` green, full suite `Tests run: 2, Failures: 0,
+Errors: 0`, app boots against Postgres.
+
+### What went wrong
+
+Nothing broke — no test failures, no boot failure, no stack trace to record.
+The one thing that went *wrong* was caught by the review, not by the build: I
+wrote "controller, service and repository for **accounts**" in
+`user/package-info.java`, and `docs/agents/domain.md` says to use the term as
+defined in `GLOSSARY.md`, not a synonym. Fixed in `d9e8a1a`. It compiles
+identically either way, which is exactly why a human review had to catch it.
+
+### What I learned
+
+- **Feature/domain beats flat layering for understanding and testing.** Every
+  entity gets its own controller/service/repository because "it would be
+  really troublesome for a person to understand if everything is in one
+  place." It's easier to check that each feature works by itself and to find
+  bugs in isolation. Known cost, stated up front: testing features that need
+  injection from other entities gets harder.
+- **The app class's location is the scanning root.** `@SpringBootApplication`
+  is "the starting place" — every folder underneath it gets checked, which is
+  why `PokemonDTO` could move two packages deeper with zero config changes,
+  and why `PocketTamerApplication.java` stays in the root folder rather than
+  moving into `config/`: the alternative is a longer annotation telling Spring
+  where to search (`scanBasePackages`).
+- **"Zero behavior change" is a claim backed by evidence, not by vibes.** The
+  DTO only moved deeper in folders, no code changed, and the proof is the
+  suite running green — same tests, same result, before and after.
+- **Placeholders encode a decision that's already made.** The structure was
+  decided in the plan, so `config/`, `user/`, `team/` exist now even though
+  their classes don't — the code will fill slots that are already drawn.
+
+### What confused me / what I still don't understand
+
+- **Plan.md section III contradicts itself and I don't know what happens to
+  the tree.** The tree (lines 68–74) draws flat layering; line 95 says
+  feature/domain. We followed line 95 because it has more readability, but I
+  don't know whether the tree gets edited, annotated, or left to rot. Needs a
+  decision — a stale diagram is how the next session re-reads the wrong rule.
+- **When does layering become feature/domain?** "I don't know when should the
+  layering be changed into" — I can't yet name the threshold where flat
+  packages stop being fine. Related: the placeholders are empty today, and I
+  don't know what marks "time to fill them in."
+- **Where the terminology rule actually lives.** I guessed the
+  "accounts → Users" flag "problably comes from PLAN" — it doesn't; it comes
+  from `GLOSSARY.md` via `docs/agents/domain.md:43` ("Don't drift to
+  synonyms"). I didn't know the answer.
+- **Whether cross-entity injection testing really gets worse.** My own
+  argument for feature/domain included the caveat that "it can cause a little
+  bit of problems when testing features that need injection from other
+  entities." I believe it, but I haven't hit it yet — watch for it at the
+  first Team ↔ User service interaction.
