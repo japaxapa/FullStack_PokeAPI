@@ -1,4 +1,4 @@
-package com.example.pocket_tamer.dto;
+package com.example.pocket_tamer.pokemon.dto;
 
 import org.springframework.cache.annotation.Cacheable;
 
