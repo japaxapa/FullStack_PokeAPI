@@ -67,6 +67,11 @@ docker compose down           # keep data
 docker compose down -v        # wipe data
 ```
 
+`-v` also drops the Liquibase history (`databasechangelog`), so the next app
+start re-applies every changeset from scratch. That is how a fresh environment
+is verified — a database that has been running for weeks proves nothing about
+whether migrations still apply cleanly.
+
 ### Run tests
 
 ```bash
