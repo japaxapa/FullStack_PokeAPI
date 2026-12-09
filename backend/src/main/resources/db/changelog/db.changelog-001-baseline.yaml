@@ -1,0 +1,11 @@
+# Baseline: adopted Liquibase while the database schema was empty (no tables).
+# It deliberately contains no DDL - it anchors the history so each later
+# entity issue appends its own changeset. Never edit an applied changeset.
+databaseChangeLog:
+  - changeSet:
+      id: 001-baseline
+      author: pocket-tamer
+      comment: >
+        Baseline marker for an empty schema; entity changesets follow.
+      changes:
+        - comment: "Baseline: schema was empty when Liquibase was introduced."
