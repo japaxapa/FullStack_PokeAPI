@@ -16,6 +16,9 @@ import org.springframework.boot.test.context.SpringBootTest;
 @SpringBootTest
 class LiquibaseBaselineTests {
 
+	private static final String BASELINE_CHANGESET_ID = "001-baseline";
+	private static final String BASELINE_CHANGESET_AUTHOR = "pocket-tamer";
+
 	@Autowired
 	private DataSource dataSource;
 
@@ -24,10 +27,10 @@ class LiquibaseBaselineTests {
 		String sql = "SELECT COUNT(*) FROM databasechangelog WHERE id = ? AND author = ?";
 		try (Connection connection = dataSource.getConnection();
 				PreparedStatement statement = connection.prepareStatement(sql)) {
-			statement.setString(1, "001-baseline");
-			statement.setString(2, "pocket-tamer");
+			statement.setString(1, BASELINE_CHANGESET_ID);
+			statement.setString(2, BASELINE_CHANGESET_AUTHOR);
 			try (ResultSet resultSet = statement.executeQuery()) {
-				resultSet.next();
+				assertThat(resultSet.next()).as("baseline changeset row exists").isTrue();
 				assertThat(resultSet.getInt(1)).isEqualTo(1);
 			}
 		}

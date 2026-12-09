@@ -5,7 +5,5 @@ databaseChangeLog:
   - changeSet:
       id: 001-baseline
       author: pocket-tamer
-      comment: >
-        Baseline marker for an empty schema; entity changesets follow.
       changes:
         - comment: "Baseline: schema was empty when Liquibase was introduced."
