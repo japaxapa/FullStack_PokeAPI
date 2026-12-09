@@ -60,17 +60,20 @@ cd backend
 The backend starts on `http://localhost:8081`. The root path returns a whitelabel
 404 until the first controller is added — that's expected.
 
+On startup, Liquibase applies only the changesets that database has not
+recorded yet, so starting the backend against an existing database re-applies
+nothing. To re-run every migration from scratch, wipe the volume first
+(`docker compose down -v`, in the next section): that drops the data *and* the
+Liquibase history (`databasechangelog`), so the next start proves the
+changesets still apply to an empty database — a database that has been running
+for weeks proves nothing about that.
+
 ### Stop PostgreSQL
 
 ```bash
 docker compose down           # keep data
 docker compose down -v        # wipe data
 ```
-
-`-v` also drops the Liquibase history (`databasechangelog`), so the next app
-start re-applies every changeset from scratch. That is how a fresh environment
-is verified — a database that has been running for weeks proves nothing about
-whether migrations still apply cleanly.
 
 ### Run tests
 
