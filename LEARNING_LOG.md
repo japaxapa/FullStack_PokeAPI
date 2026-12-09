@@ -233,3 +233,112 @@ identically either way, which is exactly why a human review had to catch it.
   bit of problems when testing features that need injection from other
   entities." I believe it, but I haven't hit it yet — watch for it at the
   first Team ↔ User service interaction.
+
+## 2026-12-09 — Introduce Liquibase with baseline changelog (issue #28)
+
+### What I did
+
+Made the schema reviewable: every schema change now ships as a changeset in a
+file that goes through a PR, instead of Hibernate deciding DDL silently at
+startup. Concretely — `spring-boot-starter-liquibase` in the pom, a master
+changelog `db/changelog/db.changelog-master.yaml` that includes
+`db.changelog-001-baseline.yaml`, and `spring.jpa.hibernate.ddl-auto` flipped
+from `update` to `validate`. Liquibase now owns *creating* the schema;
+Hibernate only *checks* it.
+
+The baseline changeset is comment-only on purpose. Before writing it I ran
+`docker exec pocket-tamer-db psql ... -c "\dt"` → "Did not find any
+relations." — zero tables, so there is no existing schema to capture; the
+changeset's job is to anchor the history so each later entity issue (#37, #42)
+appends its own.
+
+Evidence: fresh `docker compose down -v` → `up -d` → `java -jar` logged
+`Running Changeset: db/changelog/db.changelog-001-baseline.yaml::001-baseline::pocket-tamer`,
+`Run: 1 / Previously run: 0`, `Started PocketTamerApplication in 6.554
+seconds`; a second start logged `Database is up to date, no changesets to
+execute`; full suite `Tests run: 3, Failures: 0, Errors: 0`.
+
+Two tests came out of it: `LiquibaseBaselineTests` (red first —
+`PSQL ERROR: relation "databasechangelog" does not exist` — green once the
+changelog existed) and `JdbcTestSupport`, extracted so both test classes stop
+re-writing connection plumbing.
+
+Commits: `99a8a18` (tooling), `cda3e9a` (review fixes), `f464a11` (helper),
+`6fcc116` + `bf7e535` (README). PR: #60.
+
+### What went wrong
+
+Nothing broke in the build — no boot failure, no failing test after the first
+intentional red. What went wrong was caught by review, not by Maven:
+
+- I added the README paragraph about `down -v` under **Stop PostgreSQL**,
+  where the reader has already decided to stop. The real situation it
+  describes is "I already have a database and the app is re-applying
+  migrations", so it belongs under **Run locally**. Moved in `bf7e535`.
+- The README stack table said "Persistence | Spring Data JPA, PostgreSQL 16"
+  and stayed silent about Liquibase — I had edited the same table's neighbourhood
+  an hour earlier. Review caught it.
+- The fresh-database acceptance criterion has no automated check; I verified
+  it by hand instead. Written into #29's acceptance criteria rather than
+  quietly dropped.
+
+### What I learned
+
+- **Ordering is the whole point, and I had the cause slightly wrong.** I said
+  "if hibernate ran first it would drop the db and recreate it, losing
+  everything" — that is not what happens. *Neither* `update` nor `validate`
+  ever drops a table; both are non-destructive. What actually breaks if
+  Hibernate runs first: with `update` (the old setting) Hibernate would
+  silently `CREATE TABLE` before Liquibase sees the database, and the later
+  `createTable` changesets would fail with *"relation already exists"* —
+  schema that exists but no changeset documents. With `validate` and entities
+  present, Hibernate would fail with *"missing table"* because the migrations
+  haven't run yet. So the order protects **consistency and diagnosability**,
+  not data.
+- **`update` vs `validate`: I was half right.** My read: "update would only
+  check if there is something new, validate would check every entity". Both
+  check *every* entity against *every* table — the difference is what they do
+  about a mismatch: `update` emits `ALTER TABLE`/`CREATE TABLE` to close it
+  (silent, unreviewed, in the app's own voice), `validate` throws and refuses
+  to start (loud, forcing the fix into a changeset). `update` is a writer,
+  `validate` is a reader.
+- **A `databasechangelog` row proves less than it looks like it proves.** It
+  proves *this* database recorded *this* changeset as executed. It says
+  nothing about whether the changesets apply to an *empty* database — which is
+  why the fresh-volume check went into #29's CI criteria instead of being
+  claimed by this test.
+- **`databasechangeloglock` was the right answer for concurrency.** Liquibase
+  takes a lock row before applying anything and releases it after, so two
+  simultaneous starts cannot both apply the same changeset.
+- **The baseline is a marker, not a snapshot.** With an empty schema there is
+  nothing to capture; its value is that `001-baseline` is now the anchor every
+  future changeset is ordered against.
+
+### What confused me / what I still don't understand
+
+- **Whether `ddl-auto` ever drops and recreates.** I asserted it twice
+  ("would drop and recreate if the db was not the same", "possibly the
+  ddl-auto would drop the db and recreate it") and it is wrong for the two
+  modes we use. I need to read the actual table of `ddl-auto` values
+  (`none`/`validate`/`update`/`create`/`create-drop`) — `create-drop` is
+  probably where my "drops everything" belief comes from, and I've never used
+  it.
+- **Rollback: "I don't really know if there is a roll back."** Liquibase does
+  support it — a `rollback:` block per changeset and a `liquibase rollback`
+  command — and we defined *none*. For a comment-only baseline it doesn't
+  matter; for the first real `createTable` I have to decide deliberately
+  whether that changeset is reversible or whether we fix forward with a new
+  changeset.
+- **The YAML↔Java coupling (Q6): "I don't know."** The test hardcodes
+  `001-baseline`/`pocket-tamer` because YAML cannot reference a Java constant;
+  the protection is the test failing when either side drifts, documented by a
+  comment above the constants.
+- **The YAML trap (Q7): "I don't remember."** Bare `yes`, `no`, `on`, `off`
+  and values with leading zeros are parsed as booleans/numbers by YAML 1.1 —
+  a column named `on` must be quoted (`"on"`). That is the trap that will
+  surface as a confusing startup parse error, not a compile error.
+- **"Would clash with the migrations, because it's not documented" (Q4).**
+  Direction is right; the precise mechanism is `validate` throwing
+  *"missing/incorrect table"* at startup before any migration runs — and the
+  recovery is either a changeset that adopts the stray table or
+  `docker compose down -v` on a dev machine.
