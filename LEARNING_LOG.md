@@ -342,3 +342,87 @@ intentional red. What went wrong was caught by review, not by Maven:
   *"missing/incorrect table"* at startup before any migration runs — and the
   recovery is either a changeset that adopts the stray table or
   `docker compose down -v` on a dev machine.
+
+## 2026-12-10 — Add CI: run tests on push and PR (issue #29)
+
+### What I did
+
+Made the test suite run itself on every change: `.github/workflows/ci.yml`
+runs `mvnw test` on every PR and every push to `main` (push limited to `main`
+so a PR branch isn't tested twice). The tests are integration tests that need
+Postgres at `localhost:5432/pocket_tamer`, so the job starts a
+`postgres:16-alpine` service container with the same image and credentials as
+`docker-compose.yml`. Also flipped `backend/mvnw` to mode `100755` so the
+runner can execute `./mvnw` at all.
+
+Why a service container over Testcontainers (the issue made me pick and say
+why): zero test-code changes, and fresh *by construction* — every job gets a
+new container with an empty data directory, so Liquibase must apply every
+changeset from scratch on every run. What we gave up is recorded below. The
+workflow-lint job was deferred to #61 to keep the diff to the acceptance
+criteria.
+
+Evidence: local `docker compose down -v` → `up -d` → `mvnw test` → `BUILD
+SUCCESS, Tests run: 3, Failures: 0`, with Liquibase logging `Previously run:
+0` for `001-baseline`; PR run 48620580569 green with the same `Previously
+run: 0` line in its own log — the fresh-volume criterion #28 wrote down by
+hand is now checked on every run.
+
+Commits: `13c2c36` (workflow + exec bit), merge `1bc330d`. PR: #62.
+
+### What went wrong
+
+Nothing broke in the build — the suite was green first run, locally and in
+CI. Two environment things went wrong instead, both verbatim:
+
+- The fresh-DB seam failed before it started:
+  `failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine ... the system cannot find the file specified`
+  — Docker Desktop wasn't running. Started it, waited for `health: healthy`,
+  re-ran. Same class of failure as #26's stopped container.
+- The closing comment was dropped silently: the issue was already closed when
+  `gh issue close 29 --comment` ran, which printed
+  `! Issue japaxapa/FullStack_PokeAPI#29 (Add CI: run tests on push and PR) is already closed`
+  and kept exit 0 — but the comment never posted (`comments: []` confirmed
+  it). Re-posted with `gh issue comment 29`. The tracker doc warns about
+  this exact behavior; I hit it anyway.
+
+### What I learned
+
+- **All current tests are integration tests, so CI must ship a database** —
+  "the suite would fail" without one. There is no mocked-DB fallback; the
+  workflow's `services:` block is part of the test setup, not decoration.
+- **Where a missing database shows up is test setup, not test results** —
+  the context (and the connection) is built before any test method runs, so
+  a dead or unauthorized DB fails the whole class. The acceptance box that
+  catches it is "Database available to tests".
+- **Service container = fresh by construction; local runs prove nothing
+  extra.** "The CI test will always start from scratch... the mvnw test will
+  use the same database unless composed down so it gets nothing extra" — CI
+  and local answer different questions: CI asks "does the schema build from
+  zero", local asks "does the app still work against my existing DB".
+- **The trade-off we accepted, in one line:** Testcontainers would let me
+  check a fresh container start locally; with the service container "the
+  only way to check the clean container is via CI". That's the price of the
+  smaller diff — and it's recoverable later as its own issue.
+- **Trigger choice is a granularity/time trade-off:** "the time used would
+  be directly proportional to the number of commits, but with every push you
+  can nit pick which commit broke." Per-commit bisection is real value we
+  traded away to avoid duplicate runs; PR-level granularity is what's left.
+- **Health check ≠ correct configuration:** `pg_isready` answering only
+  proves "a query was made and had a response" — it doesn't prove the auth
+  is right or that the app can log in. The tests themselves
+  (`dataSourceConnectsToPostgres`, Liquibase applying changesets) are the
+  actual proof; the health check only decides *when* Spring may try.
+- **A zero-line diff can be load-bearing.** The `100644 → 100755` flip
+  changes no content, but it changes what the runner can execute — file
+  *mode* is part of what git tracks.
+
+### What confused me / what I still don't understand
+
+- **The mvnw mode flip (Q6): "I don't understand."** The two numbers are
+  file modes: `100644` = regular file, `100755` = executable. On Linux the
+  kernel only runs a script like `./mvnw` if the execute bit is set —
+  without it the first CI step fails with `Permission denied` before Maven
+  ever starts. Git stores the bit, but on Windows I never see it
+  (`core.filemode` is false), which is why the change looks like nothing
+  happened.
