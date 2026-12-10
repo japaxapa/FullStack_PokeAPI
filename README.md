@@ -17,6 +17,7 @@ fair-use policy; teams are stored in PostgreSQL.
 | Framework | Spring Boot 4.2 |
 | Web | Spring MVC |
 | Persistence | Spring Data JPA, PostgreSQL 16 |
+| Migrations | Liquibase (YAML changelogs under `backend/src/main/resources/db/changelog/`) |
 | Validation | Spring Boot Validation |
 | Caching | Spring Cache, Caffeine (planned — not yet wired) |
 | Boilerplate reduction | Lombok |
@@ -58,6 +59,14 @@ cd backend
 
 The backend starts on `http://localhost:8081`. The root path returns a whitelabel
 404 until the first controller is added — that's expected.
+
+On startup, Liquibase applies only the changesets that database has not
+recorded yet, so starting the backend against an existing database re-applies
+nothing. To re-run every migration from scratch, wipe the volume first
+(`docker compose down -v`, in the next section): that drops the data *and* the
+Liquibase history (`databasechangelog`), so the next start proves the
+changesets still apply to an empty database — a database that has been running
+for weeks proves nothing about that.
 
 ### Stop PostgreSQL
 

@@ -1,0 +1,5 @@
+# Master changelog: the single entry point Liquibase reads on startup.
+# Every schema change ships as its own file below, included here in order.
+databaseChangeLog:
+  - include:
+      file: db/changelog/db.changelog-001-baseline.yaml
