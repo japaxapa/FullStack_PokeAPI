@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>0001 — The life of a request, and where it dies</title>
+<link rel="stylesheet" href="../assets/base.css">
+</head>
+<body>
+
+<div class="lesson-meta">
+  <span>Lesson 0001 · ~10 min · Backend</span>
+  <nav class="crumbs">
+    <a href="../MISSION.md">Mission</a>
+    <a href="../RESOURCES.md">Resources</a>
+    <a href="../learning-records/0001-prior-knowledge-baseline.md">Why this lesson</a>
+  </nav>
+</div>
+
+<main>
+
+<h1>The life of a request, and where it dies</h1>
+<p class="subtitle">Four stops, one rule about who is allowed to say no.</p>
+
+<div class="win">
+  <span class="label">The win</span>
+  <p>You can name the four places any request passes through, say what each one
+  is <em>forbidden</em> to do, and predict exactly what the client sees when one
+  of them refuses.</p>
+</div>
+
+<h2>1. The four stops</h2>
+
+<p>Every HTTP request in this project takes the same road:</p>
+
+<pre><code>curl → controller → service → repository → Postgres</code></pre>
+
+<div class="stops">
+  <div class="stop">
+    <div class="name">controller</div>
+    <div class="job">Translates HTTP into Java objects and Java objects back into HTTP.
+      <span class="never">Never contains a rule. No <code>if (team.size() &gt; 6)</code> here.</span></div>
+  </div>
+  <div class="stop">
+    <div class="name">service</div>
+    <div class="job">Decides. This is where the rules live, and where a message a human can act on is written.
+      <span class="never">Never formats HTTP, never writes SQL by hand.</span></div>
+  </div>
+  <div class="stop">
+    <div class="name">repository</div>
+    <div class="job">Asks the database questions. Nothing more.
+      <span class="never">Never decides anything — it is a translator, not a judge.</span></div>
+  </div>
+  <div class="stop">
+    <div class="name">postgres</div>
+    <div class="job">Keeps the facts true. It enforces what must hold <em>at every instant</em>.
+      <span class="never">Never explains itself. It can say no, never why.</span></div>
+  </div>
+</div>
+
+<h2>2. Why a rule has a home</h2>
+
+<p>Two different kinds of rule, and they do not live in the same place.</p>
+
+<div class="rule">
+  <span class="label">The distinction</span>
+  An <strong>invariant</strong> must be true at every instant, whoever writes the
+  row and in whatever order → <strong>SQL</strong>.<br>
+  A <strong>policy</strong> is a decision that could reasonably have gone the
+  other way → <strong>the service</strong>, where a message can be written.
+</div>
+
+<p>In PocketTamer, <code>UNIQUE (team_id, position)</code> is an invariant: there
+is no legal way to have two rows in one slot, so Postgres enforces it. "Maximum
+six Pokémon" is a policy: we chose it, a user might need to be told why they
+can't add a seventh, so the service enforces it — exactly as
+<a href="../GLOSSARY.md">GLOSSARY.md</a> already says.</p>
+
+<h2>3. What happens when Postgres says no</h2>
+
+<p>This is the part that was missing. Suppose the wrong constraint existed —
+<code>UNIQUE (team_id, pokemon_api_id)</code> — and you add a second Pikachu,
+which is <em>legal</em> under our rules:</p>
+
+<pre><code>ERROR: duplicate key value violates unique constraint
+       "team_pokemon_team_id_pokemon_api_id_key"
+DETAIL: Key (team_id, pokemon_api_id)=(1, 25) already exists.</code></pre>
+
+<p>Now watch it travel:</p>
+
+<ol class="chain">
+  <li>Postgres refuses the <code>INSERT</code>. It knows <em>that</em> the rule
+    broke, never <em>which rule you meant</em> or what the user should do.</li>
+  <li>JPA raises <span class="what">ConstraintViolationException</span>.</li>
+  <li>The <code>@Repository</code> marker makes Spring translate it into
+    <span class="what">DataIntegrityViolationException</span> — a runtime
+    exception nobody declared.</li>
+  <li>The service doesn't catch it. The controller doesn't catch it.
+    <code>DispatcherServlet</code> hands it to the
+    <span class="what">HandlerExceptionResolver</span> chain.</li>
+  <li>No handler is registered in this app yet, so it falls through to the
+    container's error page.</li>
+  <li class="last"><strong>HTTP 500.</strong> The client gets a generic
+    <code>/error</code> body, and the user gets a crash screen — for a legal
+    action.</li>
+</ol>
+
+<p>Notice what did <em>not</em> happen: nobody was told <em>why</em>. The
+database can only refuse; only the service can say
+<em>"A team can already contain this Pokémon."</em></p>
+
+<div class="rule">
+  <span class="label">The fix, and the rule</span>
+  Map <code>DataIntegrityViolationException</code> to a <strong>400 with a
+  message</strong> using <code>@ControllerAdvice</code> — that is exactly what
+  issue #34 is for. And keep the rule:<br>
+  <strong>violation means silent corruption → SQL. Violation means a user needs
+  a message → service.</strong>
+</div>
+
+<h2>4. Check yourself</h2>
+
+<div class="quiz">
+
+  <div class="q" data-win="Yes. The service tries first, but it cannot be guaranteed — two requests can pass the same check at the same instant. Only the database serialises the insert, so only the database is guaranteed."
+       data-why="The service tries first, but it can't be guaranteed: two requests can pass the same check at the same instant. Only the database serialises the insert, which is why the constraint belongs there.">
+    <p class="prompt">Two requests race to fill slot 3. Which layer is guaranteed to catch the duplicate?</p>
+    <div class="options">
+      <button data-correct="false">The controller, before it routes</button>
+      <button data-correct="false">The service, before it saves</button>
+      <button data-correct="true">The database, on every insert</button>
+      <button data-correct="false">The repository, on every call</button>
+    </div>
+    <p class="feedback"></p>
+  </div>
+
+  <div class="q" data-win="Yes. A constraint can only say no; the service is the only place that can say why, so a message can only ever come from there."
+       data-why="A 500 tells your monitoring the system is broken — for a legal action — and gives the user nothing to fix. A constraint can never explain itself, so a 500 here is a lie about what happened.">
+    <p class="prompt">You add a second Pikachu and the database refuses. What should the user see?</p>
+    <div class="options">
+      <button data-correct="false">A 500 and a stack trace</button>
+      <button data-correct="true">A 400 with a friendly message</button>
+      <button data-correct="false">A 200 with an empty team</button>
+      <button data-correct="false">A 302 redirect to the home</button>
+    </div>
+    <p class="feedback"></p>
+  </div>
+
+  <div class="q" data-win="Yes. Maximum six is a policy: we chose it, and a user needs a message they can act on. Policies live where messages can be written."
+       data-why="Max six is a policy, not an invariant: we chose it, and a user needs to be told why. (One row per slot is the invariant — that one belongs in SQL.)">
+    <p class="prompt">Where does "maximum six Pokémon per team" belong?</p>
+    <div class="options">
+      <button data-correct="true">In the service, with a message</button>
+      <button data-correct="false">In the database, as a check</button>
+      <button data-correct="false">In the controller, before it routes</button>
+      <button data-correct="false">In the client, before it sends</button>
+    </div>
+    <p class="feedback"></p>
+  </div>
+
+</div>
+
+<h2>Where this lives in the repo</h2>
+
+<p>You will write this chain for real in
+<a href="https://github.com/japaxapa/FullStack_PokeAPI/issues/33">#33</a>
+(endpoint) and <a href="https://github.com/japaxapa/FullStack_PokeAPI/issues/34">#34</a>
+(the <code>@ControllerAdvice</code> half), and you will create the constraint in
+<a href="https://github.com/japaxapa/FullStack_PokeAPI/issues/42">#42</a>.
+The invariant/policy split above is the reasoning you will need to defend in
+both.</p>
+
+</main>
+
+<footer>
+  <p><strong>Primary source:</strong>
+    <a href="https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-servlet/exceptionhandlers.html">Spring Framework — Exceptions (the HandlerExceptionResolver chain)</a>,
+    then
+    <a href="https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-controller/ann-advice.html">@ControllerAdvice / @ExceptionHandler</a>.
+    For step 3, the translation itself:
+    <a href="https://docs.spring.io/spring-data/jpa/reference/">Spring Data JPA — exception translation</a>.</p>
+  <p><strong>Something unclear?</strong> Ask the agent — it is your teacher, and
+  "I don't know" is a perfectly good answer to start from. Follow-ups welcome:
+  why is <code>@Transactional</code> on the service and not the controller? What
+  does <code>/error</code> actually return? What happens if two users edit the
+  same team?</p>
+</footer>
+
+<script>
+document.querySelectorAll('.q').forEach(function (q) {
+  var buttons = q.querySelectorAll('button');
+  var feedback = q.querySelector('.feedback');
+  buttons.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var right = btn.dataset.correct === 'true';
+      buttons.forEach(function (b) {
+        b.disabled = true;
+        if (b.dataset.correct === 'true') b.classList.add('is-correct');
+      });
+      if (!right) btn.classList.add('is-wrong');
+      feedback.innerHTML = right
+        ? '<b>Yes.</b> ' + q.dataset.win
+        : '<b>Not quite.</b> ' + q.dataset.why;
+    });
+  });
+});
+</script>
+
+</body>
+</html>
