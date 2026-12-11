@@ -1,4 +1,4 @@
-# CONTEXT
+# Glossary
 
 Shared vocabulary for this project. When code, docs, or conversation mention
 one of these terms, this is what it means.

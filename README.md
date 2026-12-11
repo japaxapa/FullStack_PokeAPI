@@ -31,7 +31,7 @@ fair-use policy; teams are stored in PostgreSQL.
 PocketTamer/
 ├── backend/               Spring Boot application
 ├── frontend/              (empty — will be scaffolded)
-├── CONTEXT.md             Domain vocabulary (User, Team, Pokémon, Cache)
+├── GLOSSARY.md            Domain vocabulary (User, Team, Pokémon, Cache)
 ├── LEARNING_LOG.md        Per-session learning notes
 ├── Plan.md                Product roadmap and development plan
 ├── docker-compose.yml     PostgreSQL for local dev
@@ -89,7 +89,7 @@ No feature-level tests exist yet.
 
 ## Documentation
 
-- [`CONTEXT.md`](./CONTEXT.md) — what "User", "Team", "Pokémon", "Cache" mean
+- [`GLOSSARY.md`](./GLOSSARY.md) — what "User", "Team", "Pokémon", "Cache" mean
 - [`Plan.md`](./Plan.md) — proposed architecture and development sequence
 - [`LEARNING_LOG.md`](./LEARNING_LOG.md) — per-session notes on what was built and learned
 
