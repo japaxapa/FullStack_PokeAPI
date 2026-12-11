@@ -214,4 +214,4 @@ For every non-trivial thing you do, write four short lines:
 
 ---
 
-*Last updated: 2026-12-10*
+*Last updated: 2026-12-11*

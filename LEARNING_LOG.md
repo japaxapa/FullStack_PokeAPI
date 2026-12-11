@@ -426,3 +426,123 @@ CI. Two environment things went wrong instead, both verbatim:
   ever starts. Git stores the bit, but on Windows I never see it
   (`core.filemode` is false), which is why the change looks like nothing
   happened.
+
+## 2026-12-11 — Reconcile Plan.md, README.md and GLOSSARY.md (issue #30)
+
+### What I did
+
+Made the three planning docs tell one story. The grilling decisions had been
+written into `GLOSSARY.md` while `Plan.md` kept describing the pre-grilling
+architecture, so the two disagreed in five separate places.
+
+In `Plan.md`: cache "in PostgreSQL" → in-memory Caffeine; auth "JWT or Session"
+→ form login + email with a session; the data model rewritten from
+`User`/`Team(is_public)`/`TeamPokemon` + `PokemonCache` to
+`users`/`team`/`team_pokemon` with surrogate `BIGINT` ids, `pokemon_api_id`
+carrying no FK, and `UNIQUE (team_id, position)`; Spring Boot "3.x" →
+"4.x (repo is on 4.2)". Section III's tree drew flat layering while line 95
+directly below it said feature/domain — the tree now follows line 95 (it
+matches what issue #27 actually built) and names the layering alternative as
+the alternative, so neither reading is wrong.
+
+Then: every `CONTEXT.md` reference repointed at `GLOSSARY.md` (README layout
+and docs list, Plan.md checklist — both were dead links to a file that no
+longer exists), GLOSSARY's H1 `# CONTEXT` → `# Glossary`, and a sweep for
+whatever else still contradicted the glossary — `ability`/`move` in "PokeAPI
+data to use", "automatic table creation" next to Liquibase owning the schema,
+team sharing marked post-v1.
+
+Commits: `cdd1af9` (main), `2f2a78b` (review fixes). No PR — committed to
+`main`.
+
+Evidence: full suite `Tests run: 3, Failures: 0, Errors: 0` before and after
+(`mvnw test`, Postgres up); grep for `CONTEXT` across `*.md` now returns only
+this history note's sibling in the log and the vendored skill file that defines
+the rename rule.
+
+### What went wrong
+
+Nothing in the diff is executable, so no build broke. Both failures were caught
+by the two-axis code review, not by Maven:
+
+- **I created a new contradiction while removing old ones.** I wrote "Google
+  OAuth2 login is deferred" into `Plan.md` while reconciling against a glossary
+  whose *User* section says "Two login paths in the same filter chain: form
+  login (email + password) and OAuth2 login (Google)". The fact itself is
+  right — issue #41 is literally titled "(deferred)" — but the glossary is the
+  source of truth and it had no such qualifier. Fixed by naming both paths,
+  marking the deferral as *sequencing*, and attaching a `GLOSSARY.md → User`
+  pointer instead of asserting the divergence flat.
+- **The rename was one logical change scattered across files, and the scatter
+  is why a file got missed.** `CONTEXT.md` → `GLOSSARY.md` touched
+  `GLOSSARY.md`, `Plan.md` and `README.md`; `LEARNING_LOG.md:12,15` still said
+  `CONTEXT` afterwards. Fixed in `2f2a78b` — the log now reads "`GLOSSARY.md`
+  (then called `CONTEXT.md`)", keeping the history true without leaving a
+  dangling filename.
+
+The contradiction this issue was opened for, verbatim, for the record:
+
+- `Plan.md: | 2 | PokeAPI response caching in PostgreSQL | …`
+  vs `GLOSSARY.md (Cache): … Not a database table, not Redis — in-memory only.`
+- `Plan.md` tree `│   │   ├── controller/      # REST endpoints`
+  vs `Plan.md:95: **Backend package structure**: organize by **feature/domain**`
+
+### What I learned
+
+- **A database cache would buy us an index we don't need and complexity we'd
+  pay everywhere.** "It would be more complex for the cache to be done in
+  PostgreSQL, so we used the in memory cache since there is no need for
+  instances of the pokemon" — and on the other side, "having the responses
+  cached on the database it would be possible to index it and have a faster
+  query". That trade is real: we gave up indexed lookups for simplicity, on a
+  24h-TTL cache of one Pokémon's data. Right call for this project, and now
+  it's a stated trade instead of an accident.
+- **A constraint is a domain rule wearing SQL clothes.** `UNIQUE (team_id,
+  position)` says "a slot holds one Pokémon"; `UNIQUE (team_id,
+  pokemon_api_id)` would say "one Pikachu per team" — and "the idea is to be
+  able to have multiples of pokemons in the team, so it should not be unique".
+  Only one of those two is a fact about teams.
+- **A column that can never be false is dead weight.** "All the teams are now
+  public, so there is no need for a key to tell if it is or not public.
+  sharing a team would create the url to show the team, not change it to be
+  public or sharable." `is_public` was the pre-grilling design leaking through
+  the plan; v1 sharing mints a URL, it doesn't flip a flag.
+- **Only pay for a security property when the threat is real.** "The uuid
+  random nature would make guessing entities close to impossible, but... since
+  our teams are all public, there is no need to try to hide this info."
+  Sequential `BIGINT` ids are enumerable and we are fine with that, because
+  there is nothing behind them worth hiding. Unguessability is a privacy
+  property, and we have no privacy requirement.
+- **An FK to a cache table turns eviction into a failure, not a miss.** "Not
+  having the entity that the fk points to would reject the query as an error.
+  it owuld render nothing most likely the error boundary." Sharpened: Postgres
+  won't let you delete a referenced row at all unless the FK says
+  `ON DELETE CASCADE`/`SET NULL` — so the cache could never expire, or a
+  routine TTL eviction would wipe or null the team's rows. The FK would have
+  made a background cache policy load-bearing for team pages.
+- **The cost of a stale doc lands on whoever trusts it.** "It would get
+  contradictory information and not know what is the real idea of the project.
+  So we fixed it. or it could try doing one way or another and always show that
+  there is an inconsistency." That is the agent-facing version: a doc
+  contradiction never fails a build, it forks the reader.
+
+### What confused me / what I still don't understand
+
+- **What breaks if we enforce one Pokémon per team (Q3): "I don't know what
+  would break, you would need to put the constraint of unique..."** I had the
+  *why* (duplicates must be allowed, so only `position` may be unique) but not
+  the failure mode. The mechanism to study: the insert of a second Pikachu
+  fails with `duplicate key value violates unique constraint`, which surfaces
+  as `DataIntegrityViolationException` in the service and then, depending on
+  the error handler, as a 400 or a 500 — so the team editor would reject a
+  legal move with no message explaining which rule objected. Needs reading
+  before #44: how a constraint violation propagates JPA → controller → error
+  handler.
+- **The domain.md rule for glossary divergence (Q7): "I don't know."** The
+  rule is `docs/agents/domain.md` → *Flag ADR conflicts*: if your output
+  contradicts the glossary (or an ADR), surface it explicitly rather than
+  silently overriding. We have no `docs/adr/` yet, so the glossary is the thing
+  to flag against — which is exactly what turned "OAuth2 deferred" from a flat
+  assertion into a pointer. I guessed at where terminology rules come from
+  once before (#27) and guessed wrong again in spirit: the rules live in
+  `docs/agents/`, not in `Plan.md`.
