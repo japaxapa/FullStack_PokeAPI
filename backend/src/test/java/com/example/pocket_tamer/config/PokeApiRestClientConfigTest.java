@@ -6,6 +6,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
@@ -17,12 +18,15 @@ class PokeApiRestClientConfigTest {
     @Autowired
     private RestClient.Builder pokeApiRestClientBuilder;
 
+    @Value("${pokeapi.base-url}")
+    private String baseUrl;
+
     @Test
     void restClientRequestsHitConfiguredBaseUrl() {
         MockRestServiceServer server = MockRestServiceServer.bindTo(pokeApiRestClientBuilder).build();
         RestClient client = pokeApiRestClientBuilder.build();
 
-        server.expect(requestTo("https://pokeapi.co/api/v2/pokemon/pikachu"))
+        server.expect(requestTo(baseUrl + "pokemon/pikachu"))
                 .andRespond(withSuccess("{\"name\":\"pikachu\"}", MediaType.APPLICATION_JSON));
 
         String body = client.get()

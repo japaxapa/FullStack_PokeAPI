@@ -6,7 +6,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.web.client.RestClient;
 
 /**
- * Configuration for the single PokeAPI {@link RestClient} — the only door
+ * Configuration for the single PokéAPI {@link RestClient} — the only door
  * through which the app talks to https://pokeapi.co/api/v2/.
  */
 @Configuration
