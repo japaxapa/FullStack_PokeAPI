@@ -9,10 +9,10 @@ model. The first part was configuring the project and folder structure: I split
 the repo into `frontend/` and `backend/`, then created the backend config and files.
 
 The restructure into a monorepo was deliberate. Some files are used by both sides
-(README, CONTEXT, docker-compose), and there's a real need to keep frontend files
+(README, GLOSSARY, docker-compose), and there's a real need to keep frontend files
 separate from backend files without losing the shared root.
 
-Next I wrote `CONTEXT.md`, a simple vocabulary file defining the core terms (User,
+Next I wrote `GLOSSARY.md` (then called `CONTEXT.md`), a simple vocabulary file defining the core terms (User,
 Team, Pokémon, Cache). It's short, but it pins down real decisions I'd otherwise
 forget or contradict later: users authenticate and may sign up via Google (matched
 by email, not duplicated), each user can have multiple teams, a team allows

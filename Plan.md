@@ -29,7 +29,7 @@ Features are ranked by backend learning value. **Battle simulation and team shar
 | Technology | Version/Choice | Pros | Cons |
 |------------|----------------|------|------|
 | **Spring Boot** | **4.x (repo is on 4.2)** | Largest ecosystem, most job postings, JPA/Security integration | Slower startup, higher memory than Quarkus |
-| **Spring Data JPA** | Default | Standard for CRUD, relationship mapping, type-safe queries | Watch out for N+1, not ideal for high-concurrency |
+| **Spring Data JPA** | Default | Standard for CRUD, relationship mapping, repository abstraction | Watch out for N+1, not ideal for high-concurrency |
 | **Liquibase** | Default | Versioned DB migrations, reviewable changelogs, works well in teams | More verbose than Flyway; XML/YAML changelog learning curve |
 | Quarkus | Not recommended | Fast startup, low memory | Fewer learning resources; overkill for portfolio |
 | jOOQ / R2DBC | Not recommended | Type-safe SQL / reactive | Steep learning curve for a small project |
@@ -132,7 +132,7 @@ users              (id BIGINT PK, email UNIQUE, password_hash NULL, created_at)
 | Week | Focus | Deliverable |
 |------|-------|-------------|
 | **1** | Backend skeleton + PokeAPI proxy | Spring Initializr (Web, JPA, PostgreSQL, Validation, Lombok). `GET /api/pokemon/{name}` → calls PokeAPI → returns simplified DTO. Add `@EnableCaching` + `@Cacheable` on the PokeAPI-calling method: read the cache first, populate on miss (Caffeine, 24h TTL). |
-| **2** | User + Team CRUD | Spring Security **form login** (email + password) with an HTTP session — no basic auth, no JWT. Google OAuth2 login is deferred. Team entity + JPA relationships. `POST /api/teams`, `GET /api/teams`, `POST /api/teams/{id}/pokemon`. |
+| **2** | User + Team CRUD | Spring Security **form login** (email + password) with an HTTP session — no basic auth, no JWT. The second login path, OAuth2 (Google), sits in the same filter chain but is deferred to a later phase (`GLOSSARY.md` → *User*). Team entity + JPA relationships. `POST /api/teams`, `GET /api/teams`, `POST /api/teams/{id}/pokemon`. |
 | **3** | Frontend skeleton | Vite + React Router + TanStack Query. Pokémon search page (calls *your* backend, not PokeAPI). Team editor page (add/remove, limit 6). |
 | **4** | Deployment + README | Dockerfile → Render. Vercel frontend. README: live link, screenshots, tech decisions, "what I'd improve." |
 | **Later** | Optional features | Team sharing (public/private), battle simulation. |
