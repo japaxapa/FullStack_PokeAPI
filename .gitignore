@@ -53,5 +53,8 @@ dist-ssr/
 .DS_Store
 Thumbs.db
 
+# ---------- Agent scratch (local-only working files, never committed) ----------
+.scratch/
+
 # ---------- Docker ----------
 postgres_data/
