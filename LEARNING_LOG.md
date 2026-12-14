@@ -546,3 +546,71 @@ The contradiction this issue was opened for, verbatim, for the record:
   assertion into a pointer. I guessed at where terminology rules come from
   once before (#27) and guessed wrong again in spirit: the rules live in
   `docs/agents/`, not in `Plan.md`.
+
+## 2026-12-11 — Configure PokeAPI RestClient (issue #31)
+
+### What I did
+
+Gave the app one door to PokéAPI: `config/PokeApiRestClientConfig.java` exposes a
+`RestClient` bean whose base URL comes from `pokeapi.base-url` in
+`application.properties` (`https://pokeapi.co/api/v2/`), plus the underlying
+`RestClient.Builder` as a bean. TDD: `PokeApiRestClientConfigTest` binds
+`MockRestServiceServer` to the builder, expects `baseUrl + "pokemon/pikachu"`, and
+proves requests resolve against the configured base URL. Why a property: "keep some
+server information consolidated in one place... easy access to changes" — plus
+relaxed binding lets an environment override `POKEAPI_BASE_URL` without code
+changes.
+
+Commits: `527e914` (feature), `82ffb44` (review fixes). PR: #63.
+
+Evidence: full suite `Tests run: 4, Failures: 0, Errors: 0`.
+
+### What went wrong
+
+- First compile: `no suitable method found for bindTo(org.springframework.web.client.RestClient)`
+  — `bindTo` accepts only `RestClient.Builder` / `RestTemplate`. Fixed by injecting
+  the builder bean.
+- Then: `Further request(s) expected leaving 1 unsatisfied expectation(s)` at
+  `server.verify()`. A built client snapshots its request factory: the bean was
+  built at startup with the *real* factory, and `bindTo` swaps the factory on the
+  builder afterwards, which cannot retroactively change the already-built client —
+  so the GET went to the real PokéAPI (one unintended live request) while the mock
+  sat unused. Fixed by building the client from the bound builder.
+- Review caught two things Maven couldn't: "PokeAPI" vs glossary "PokéAPI"
+  (`docs/agents/domain.md`: don't drift to synonyms) and the hardcoded URL literal
+  in the test — both fixed in `82ffb44`.
+
+### What I learned
+
+- **A built client snapshots its builder.** Mutating the builder after `build()`
+  doesn't reach existing clients; the mock must be installed before the build.
+- **The trailing-slash convention is load-bearing.** Verified against the real
+  Spring 7.1.0 jars: base `.../v2` + relative `pokemon/pikachu` concatenates into
+  `https://pokeapi.co/api/v2pokemon/pikachu` → 404 from PokéAPI. Base ending in
+  `/` (our config) + relative not starting with `/` is the safe combination.
+- **Single source of truth cuts both ways.** Reading `${pokeapi.base-url}` via
+  `@Value` makes the test follow a deliberate property change instead of failing
+  like a code bug — but since expectation and actual request derive from the same
+  string, the test cannot catch a *malformed* property: both sides break
+  identically and it stays green; the damage shows only as a live 404.
+- **Caching is deliberately out of scope** ("it's a scope of a later issue"):
+  #32 DTO → #33 endpoint → #34 errors → #35 `@EnableCaching` + `@Cacheable` on the
+  service method. Until then the `@Cacheable` sitting on `PokemonDTO` is a no-op
+  (a DTO is not a bean, and nothing enables caching) — the answer to "is the cache
+  working as the api need it to?" is no, by design.
+
+### What confused me / what I still don't understand
+
+- **Why the first test version failed (Q3): "I forgot exactly what was the
+  problem."** The mechanism is build-time capture of the request factory (What
+  went wrong above): the test must build its client from the *bound* builder; the
+  singleton bean cannot be intercepted after startup.
+- **The builder-bean trade-off (Q4): "I don't know."** It buys the only seam
+  `bindTo` accepts; it costs Spring Boot's auto-configured builder backing off
+  app-wide (`@ConditionalOnMissingBean`), so any future autowire of
+  `RestClient.Builder` by type silently gets the PokéAPI one and resolves relative
+  URIs against pokeapi.co. Watch for it at the first non-PokéAPI client.
+- **A second client built by hand (Q5): "I don't know."** It duplicates the URL
+  literal (drift), escapes the test seam (`bindTo` only sees the builder bean),
+  misses every policy later attached to the bean (headers, timeouts, cache), and
+  quietly kills the "single door" goal this issue exists for.
