@@ -20,7 +20,8 @@ public class PokemonResponseMapper {
             .build();
 
     /**
-     * @throws IllegalArgumentException if {@code json} is not a PokéAPI pokemon response
+     * @throws IllegalArgumentException if {@code json} is malformed JSON or a value
+     *                                  doesn't match the expected type
      */
     public PokemonDTO toDto(String json) {
         PokeApiPokemon pokemon = read(json);
