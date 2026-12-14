@@ -1,6 +1,7 @@
 package com.example.pocket_tamer.pokemon.client;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.example.pocket_tamer.pokemon.dto.PokemonDTO;
 import java.io.IOException;
@@ -67,6 +68,46 @@ class PokemonResponseMapperTest {
         PokemonDTO dto = mapper.toDto(json);
 
         assertThat(dto.spriteUrl()).isEqualTo("https://example.com/classic-25.png");
+    }
+
+    @Test
+    void failsWithNamedExceptionWhenTypesMissing() {
+        String json = """
+                {"id":1,"name":"x","sprites":{"front_default":"c.png"}}
+                """;
+
+        assertThatThrownBy(() -> mapper.toDto(json))
+                .isInstanceOf(InvalidPokemonResponseException.class)
+                .hasMessageContaining("'types'");
+    }
+
+    @Test
+    void failsWithNamedExceptionWhenSpritesMissing() {
+        String json = """
+                {"id":1,"name":"x","types":[{"type":{"name":"grass"}}]}
+                """;
+
+        assertThatThrownBy(() -> mapper.toDto(json))
+                .isInstanceOf(InvalidPokemonResponseException.class)
+                .hasMessageContaining("'sprites'");
+    }
+
+    @Test
+    void failsWithNamedExceptionWhenNameMissing() {
+        String json = """
+                {"id":1,"types":[{"type":{"name":"grass"}}],
+                 "sprites":{"front_default":"c.png"}}
+                """;
+
+        assertThatThrownBy(() -> mapper.toDto(json))
+                .isInstanceOf(InvalidPokemonResponseException.class)
+                .hasMessageContaining("'name'");
+    }
+
+    @Test
+    void failsWithSameExceptionWhenJsonMalformed() {
+        assertThatThrownBy(() -> mapper.toDto("{not json"))
+                .isInstanceOf(InvalidPokemonResponseException.class);
     }
 
     private String readFixture(String resourcePath) throws IOException {

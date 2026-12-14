@@ -20,17 +20,27 @@ public class PokemonResponseMapper {
             .build();
 
     /**
-     * @throws IllegalArgumentException if {@code json} is malformed JSON or a value
-     *                                  doesn't match the expected type
+     * @throws InvalidPokemonResponseException if {@code json} is malformed JSON, a value
+     *                                         has the wrong type, or a required field
+     *                                         ({@code name}, {@code types}, {@code sprites}) is missing
      */
     public PokemonDTO toDto(String json) {
         PokeApiPokemon pokemon = read(json);
-        List<String> types = pokemon.types().stream()
+        requireField("name", pokemon.name());
+        List<String> typeNames = requireField("types", pokemon.types()).stream()
                 .map(TypeSlot::type)
                 .map(TypeRef::name)
                 .toList();
-        String spriteUrl = spriteUrl(pokemon.sprites());
-        return new PokemonDTO(pokemon.id(), pokemon.name(), types, spriteUrl);
+        String spriteUrl = spriteUrl(requireField("sprites", pokemon.sprites()));
+        return new PokemonDTO(pokemon.id(), pokemon.name(), typeNames, spriteUrl);
+    }
+
+    private static <T> T requireField(String field, T value) {
+        if (value == null) {
+            throw new InvalidPokemonResponseException(
+                    "PokéAPI response missing required field '" + field + "'");
+        }
+        return value;
     }
 
     /**
@@ -50,7 +60,8 @@ public class PokemonResponseMapper {
         try {
             return objectMapper.readValue(json, PokeApiPokemon.class);
         } catch (JacksonException e) {
-            throw new IllegalArgumentException("Not a valid PokéAPI pokemon response", e);
+            throw new InvalidPokemonResponseException(
+                    "Not a valid PokéAPI pokemon response: " + e.getMessage(), e);
         }
     }
 
