@@ -614,3 +614,103 @@ Evidence: full suite `Tests run: 4, Failures: 0, Errors: 0`.
   literal (drift), escapes the test seam (`bindTo` only sees the builder bean),
   misses every policy later attached to the bean (headers, timeouts, cache), and
   quietly kills the "single door" goal this issue exists for.
+
+## 2026-12-14 — PokemonDTO record and PokeAPI mapping (issue #32)
+
+### What I did
+
+Replaced the placeholder `pokemon/dto/PokemonDTO.java` (a class whose body was
+`// call PokéAPI`, carrying a dead `@Cacheable(value = "pokemon", key = "#nameOrId")`)
+with a record of exactly the four fields GLOSSARY.md allows us to display:
+`id`, `name`, `types`, `spriteUrl`. The mapping from PokéAPI's `/pokemon` JSON
+lives in a new `pokemon/client/PokemonResponseMapper` — the seam the future
+`PokemonService` will call — with PokeAPI's nested wire shape mirrored by
+private records *inside* the mapper, so it never leaks into the DTO we hand
+clients.
+
+TDD, one red→green slice each: fixture mapping → unknown/extra fields ignored →
+sprite fallback (official-artwork, falling back to `front_default`) → then,
+after code review measured that the mapper failed in *three different ways*
+for the same concept ("response is missing a field"), four more slices
+unifying failures behind one `InvalidPokemonResponseException` that names the
+offending field in its message. The fixture is a trimmed real `GET /pokemon/25`
+(350KB → 38KB: keeps id/name/types/sprites plus real extras like abilities,
+stats, moves — which are exactly the "extra fields" the acceptance wants
+ignored).
+
+Commits: `b8a4124` (record + mapper + fixture), `e2eaf7b` / `30b845a` (review
+fixes), `3a06b23` (exception unification). PR: #64.
+
+Evidence: full suite `Tests run: 12, Failures: 0, Errors: 0`.
+
+### What went wrong
+
+- First compile: `package com.fasterxml.jackson.databind does not exist` —
+  Spring Boot 4.2 ships **Jackson 3**, repackaged to `tools.jackson.databind`
+  (annotations stayed at `com.fasterxml.jackson.annotation`).
+- Then: `The method configure(DeserializationFeature, boolean) is undefined for
+  the type ObjectMapper` — Jackson 3 made `ObjectMapper` immutable; config goes
+  through `JsonMapper.builder().disable(...).build()`.
+- Full suite: `PSQLException: Connection to localhost:5432 refused` — the
+  `@SpringBootTest` tests need the compose Postgres; started Docker Desktop +
+  `docker compose up -d`.
+- The fixture was silently corrupted on save: PowerShell's
+  `Set-Content -Encoding UTF8` wrote a UTF-8 BOM (`239 187 191`) onto the JSON;
+  stripped it before Jackson ever saw the file.
+- The design-level wrong (found by review, not by tests): missing `id` threw a
+  clean error, missing `types`/`sprites` threw a raw `NullPointerException`, and
+  missing `name` **silently produced `name=null`** — three behaviours for one
+  concept. Fixed in `3a06b23`.
+
+### What I learned
+
+- **The DTO boundary is forced by GLOSSARY, not by habit (Q1):** Pokémon are
+  never persisted — team slots store only `pokemon_api_id` — so this is a
+  response DTO, and persisting Pokémon would ripple through the models and a
+  whole lot of logic for no gain.
+- **Annotations can't follow nested paths (Q2):** `types[].type.name` and
+  `sprites.other.official-artwork.front_default` are not addressable with
+  `@JsonProperty` — which is why the mapping lives in a mapper class and the
+  wire shape in private records, instead of annotations on the DTO.
+- **Validation must know which fields are *required* vs *optional-with-fallback*,
+  and only our code knows that (Q3):** the knowledge that `types` is mandatory
+  but `official-artwork` may be absent exists only in our mapper, so validation
+  lives on our side of the boundary — a global Jackson switch can't express it.
+- **A real trimmed fixture proves the shape is real (Q7):** a hand-written
+  15-line JSON would only prove our *assumptions* about PokéAPI, not PokéAPI.
+
+### What confused me / what I still don't understand
+
+- **Why `id` threw but `name` went silent (Q5): "I am not certain, but it
+  seems that the jackson takes a field as the primary identifier, and most
+  commom is id."** Not the identifier — the *type*: `id` is primitive `long`
+  and Jackson cannot put `null` into a primitive, so deserialization fails;
+  `name` is a `String` (reference type) where `null` is legal, so it passed
+  through untouched. The rule to remember: a primitive record component is
+  implicitly required, a reference component is not.
+- **What the blunt Jackson flag would have broken (Q3): "…with the new mapper
+  you can do a fallback if the exact field that was chosen is not there…"**
+  That sentence describes *today's* behaviour; the missed break is what
+  `FAIL_ON_MISSING_CREATOR_PROPERTIES` would do — it's global, so it would also
+  reject an absent `official-artwork` as a "missing required property", the
+  fallback would never run, and every artwork-less Pokémon would fail to map.
+  (Side finding: Jackson 3 already ignores unknown fields by default — verified
+  by deleting our `.disable(...)` and watching the test stay green — so that
+  line is intent-documentation, not load-bearing.)
+- **What one exception type buys (Q4): "there is a possibility to have a more
+  detailed error message, but the error presented is a generic error for
+  recieving a null value. we are not checking for the nested property being
+  null, only for the main property not being an object…"** The cost is stated
+  correctly — we gave up per-field exception types and stop at the top level
+  (nested `types[]` nulls still slip through; accepted as impossible from real
+  PokéAPI until proven otherwise). What my answer missed is the gain: the
+  caller only ever needs "this response is unusable" as **one catch point**,
+  and the field name in the message keeps the detail — a hierarchy would be
+  types for decisions nobody makes.
+- **Dead `@Cacheable` (Q6): my answer said "the values are non existent in the
+  pokeapi response, so it is needed to change the cache identifier."**
+  Imprecise: `#nameOrId` is a SpEL key referencing a *method parameter that
+  doesn't exist* on the annotated class (nothing to do with PokéAPI's payload),
+  and a DTO isn't a Spring bean, so nothing ever proxied the annotation.
+  Placement is wrong regardless: GLOSSARY puts `@Cacheable` on the service
+  method that calls PokéAPI (#35).
