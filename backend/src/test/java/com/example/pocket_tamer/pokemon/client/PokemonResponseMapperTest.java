@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
+import tools.jackson.core.JacksonException;
 
 class PokemonResponseMapperTest {
 
@@ -107,7 +108,20 @@ class PokemonResponseMapperTest {
     @Test
     void failsWithSameExceptionWhenJsonMalformed() {
         assertThatThrownBy(() -> mapper.toDto("{not json"))
-                .isInstanceOf(InvalidPokemonResponseException.class);
+                .isInstanceOf(InvalidPokemonResponseException.class)
+                .hasCauseInstanceOf(JacksonException.class);
+    }
+
+    @Test
+    void failsWithNamedExceptionWhenIdMissing() {
+        String json = """
+                {"name":"x","types":[{"type":{"name":"grass"}}],
+                 "sprites":{"front_default":"c.png"}}
+                """;
+
+        assertThatThrownBy(() -> mapper.toDto(json))
+                .isInstanceOf(InvalidPokemonResponseException.class)
+                .hasMessageContaining("\"id\"");
     }
 
     private String readFixture(String resourcePath) throws IOException {

@@ -22,17 +22,18 @@ public class PokemonResponseMapper {
     /**
      * @throws InvalidPokemonResponseException if {@code json} is malformed JSON, a value
      *                                         has the wrong type, or a required field
-     *                                         ({@code name}, {@code types}, {@code sprites}) is missing
+     *                                         ({@code id}, {@code name}, {@code types},
+     *                                         {@code sprites}) is missing
      */
     public PokemonDTO toDto(String json) {
         PokeApiPokemon pokemon = read(json);
-        requireField("name", pokemon.name());
+        String name = requireField("name", pokemon.name());
         List<String> typeNames = requireField("types", pokemon.types()).stream()
                 .map(TypeSlot::type)
                 .map(TypeRef::name)
                 .toList();
         String spriteUrl = spriteUrl(requireField("sprites", pokemon.sprites()));
-        return new PokemonDTO(pokemon.id(), pokemon.name(), typeNames, spriteUrl);
+        return new PokemonDTO(pokemon.id(), name, typeNames, spriteUrl);
     }
 
     private static <T> T requireField(String field, T value) {
