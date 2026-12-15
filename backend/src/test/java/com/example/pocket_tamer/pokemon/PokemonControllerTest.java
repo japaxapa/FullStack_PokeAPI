@@ -1,11 +1,15 @@
 package com.example.pocket_tamer.pokemon;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,24 +34,6 @@ import org.springframework.web.client.RestClient;
 @AutoConfigureMockMvc
 class PokemonControllerTest {
 
-    private static final String PIKACHU_JSON = """
-            {
-              "id": 25,
-              "name": "pikachu",
-              "types": [
-                {"slot": 1, "type": {"name": "electric", "url": "https://pokeapi.co/api/v2/type/13/"}}
-              ],
-              "sprites": {
-                "front_default": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/25.png",
-                "other": {
-                  "official-artwork": {
-                    "front_default": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/25.png"
-                  }
-                }
-              }
-            }
-            """;
-
     @Autowired
     private MockMvc mockMvc;
 
@@ -65,7 +51,7 @@ class PokemonControllerTest {
     @Test
     void getPokemonByNameReturnsItsDto() throws Exception {
         pokeApiServer.expect(requestTo(baseUrl + "pokemon/pikachu"))
-                .andRespond(withSuccess(PIKACHU_JSON, MediaType.APPLICATION_JSON));
+                .andRespond(withSuccess(readFixture("/pokemon/pikachu.json"), MediaType.APPLICATION_JSON));
 
         mockMvc.perform(get("/api/pokemon/pikachu"))
                 .andExpect(status().isOk())
@@ -81,7 +67,7 @@ class PokemonControllerTest {
     @Test
     void getPokemonByIdReturnsItsDto() throws Exception {
         pokeApiServer.expect(requestTo(baseUrl + "pokemon/25"))
-                .andRespond(withSuccess(PIKACHU_JSON, MediaType.APPLICATION_JSON));
+                .andRespond(withSuccess(readFixture("/pokemon/pikachu.json"), MediaType.APPLICATION_JSON));
 
         mockMvc.perform(get("/api/pokemon/25"))
                 .andExpect(status().isOk())
@@ -112,6 +98,14 @@ class PokemonControllerTest {
         @DependsOn("pokeApiServer")
         RestClient mockedPokeApiRestClient(RestClient.Builder builder) {
             return builder.build();
+        }
+    }
+
+    /** The saved PokéAPI payload {@code PokemonResponseMapperTest} asserts against. */
+    private String readFixture(String resourcePath) throws IOException {
+        try (InputStream in = getClass().getResourceAsStream(resourcePath)) {
+            assertThat(in).as("fixture %s on classpath", resourcePath).isNotNull();
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
         }
     }
 }
