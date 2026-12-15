@@ -3,6 +3,7 @@ package com.example.pocket_tamer.pokemon.client;
 import com.example.pocket_tamer.pokemon.dto.PokemonDTO;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
+import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.ObjectMapper;
@@ -11,8 +12,10 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * Maps a raw PokéAPI {@code /pokemon} response JSON onto {@link PokemonDTO}.
  * PokéAPI's payload is huge; everything the DTO doesn't display (abilities,
- * moves, stats, ...) is ignored.
+ * moves, stats, ...) is ignored. Stateless, so it is a bean only so services
+ * can inject it.
  */
+@Component
 public class PokemonResponseMapper {
 
     private final ObjectMapper objectMapper = JsonMapper.builder()
