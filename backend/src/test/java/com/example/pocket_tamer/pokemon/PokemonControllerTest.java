@@ -2,13 +2,17 @@ package com.example.pocket_tamer.pokemon;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withException;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -20,6 +24,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.DependsOn;
 import org.springframework.context.annotation.Primary;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.test.web.servlet.MockMvc;
@@ -73,6 +78,45 @@ class PokemonControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(25))
                 .andExpect(jsonPath("$.name").value("pikachu"));
+
+        pokeApiServer.verify();
+    }
+
+    /**
+     * PokéAPI answers 404 for a name or id it doesn't know. That used to
+     * escape as an unhandled {@code HttpClientErrorException$NotFound} and
+     * come back as a 500; it has to be our 404 now (#34).
+     */
+    @Test
+    void unknownPokemonIsA404Problem() throws Exception {
+        pokeApiServer.expect(requestTo(baseUrl + "pokemon/missingno"))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND));
+
+        mockMvc.perform(get("/api/pokemon/missingno"))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.title").value("Pokémon not found"));
+
+        pokeApiServer.verify();
+    }
+
+    /**
+     * A timeout reaches us as {@code ResourceAccessException}: the mock
+     * throws the {@link SocketTimeoutException} a real timeout produces, and
+     * the client wraps it — exactly what happens when PokéAPI is down. It
+     * has to become our 503 with RFC 7807 problem details (#34).
+     */
+    @Test
+    void pokeApiTimeoutIsA503Problem() throws Exception {
+        pokeApiServer.expect(requestTo(baseUrl + "pokemon/pikachu"))
+                .andRespond(withException(new SocketTimeoutException("Read timed out")));
+
+        mockMvc.perform(get("/api/pokemon/pikachu"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(503))
+                .andExpect(jsonPath("$.title").value("PokéAPI unavailable"));
 
         pokeApiServer.verify();
     }
