@@ -714,3 +714,119 @@ Evidence: full suite `Tests run: 12, Failures: 0, Errors: 0`.
   and a DTO isn't a Spring bean, so nothing ever proxied the annotation.
   Placement is wrong regardless: GLOSSARY puts `@Cacheable` on the service
   method that calls PokéAPI (#35).
+
+## 2026-12-16 — GET /api/pokemon/{nameOrId} endpoint (issue #33)
+
+### What I did
+
+First real endpoint. `pokemon/PokemonController` binds `{nameOrId}` and
+delegates — no business logic — to a new `pokemon/PokemonService`, the only
+code that calls PokéAPI: it asks the `RestClient` bean configured in #31 for
+`pokemon/{nameOrId}` and hands the raw JSON to the #32 `PokemonResponseMapper`,
+which returns the four-field `PokemonDTO`. The mapper became a `@Component`
+so the service can inject it; `pokemon/package-info.java` was added to match
+`config/`, `team/`, `user/`.
+
+Two test seams, agreed before writing them: `PokemonControllerTest`
+(`@SpringBootTest` + MockMvc, whole path controller → service → client →
+mapper, only the outbound call mocked, cases by name and by id) and
+`PokemonServiceTest` (no Spring context, plain `RestClient` +
+`MockRestServiceServer`, cases: mapped DTO / `nameOrId` passed through /
+unusable payload refused). The endpoint test supplies its own `@Primary`
+`RestClient` built from a `MockRestServiceServer`-bound builder, because the
+application's client bean is already built when the context starts.
+
+Two-axis code review (Standards / Spec) found no correctness defect, but did
+flag the duplicated fixture and the missing service-layer test.
+
+Commits: `54d2cb2` (controller + service), `e40ad2e` (endpoint test),
+`86c0172` (review fix: shared fixture), `3e4fd5d` (service test). PR: #65.
+Evidence: full suite `Tests run: 17, Failures: 0, Errors: 0`.
+
+### What went wrong
+
+- Design-level wrong found by review, not by tests: the endpoint test had its
+  own copy of the Pikachu payload while
+  `src/test/resources/pokemon/pikachu.json` already existed (the fixture #32
+  asserts against). Fixed in `86c0172` — same class of finding as #32's
+  three failure modes for one concept.
+- The `@DependsOn` experiment (Q4), verbatim: I deleted
+  `@DependsOn("pokeApiServer")` and ran the test. The context still started —
+  no bean error — and both tests failed only on the last line,
+  `pokeApiServer.verify()`:
+  `Further request(s) expected leaving 1 unsatisfied expectation(s).` /
+  `0 request(s) executed.` Every `status().isOk()` and `jsonPath` assertion
+  *passed*, because the service had silently gone out to the real pokeapi.co
+  and come back with a real 200 — our fixture is a trimmed real response, so
+  live data satisfied the assertions too. Restored the annotation; suite back
+  to 17 green.
+- Tooling, not code:
+  - `mvnw` reported exit code 1 while surefire said
+    `Tests run: 17, Failures: 0 ... BUILD SUCCESS` — PowerShell's
+    `NativeCommandError` on the Mockito agent's stderr. Re-ran with
+    `> log 2>&1` and read `$LASTEXITCODE` for the real result.
+  - `git rev-parse --abbrev-ref @{u}` → parser error
+    (`Operator '=' ausente após a chave no literal de hash`): PowerShell reads
+    `@{` as a hashtable literal. Quote it.
+  - `gh issue list --jq '[.[] | ...]'` → `unknown arguments [...]`: PowerShell
+    splits the jq expression on spaces. Quote it.
+
+### What I learned
+
+- **The cache sits on the service, keyed by the slug (Q1/Q2):** *"keep … the
+  cache in the service with the business rules"*, *"identify the caching with
+  the slug it calls"*. That is GLOSSARY → Cache: `@Cacheable` goes on
+  `PokemonService.getPokemon` with `#nameOrId` as the key, because that is the
+  method that actually calls PokéAPI — #35.
+- **Binding the builder before building the client is the whole trick (Q3):**
+  *"create the first instance of the client and later be able to mock the
+  build"*. `MockRestServiceServer.bindTo(builder)` installs the fake request
+  factory on the builder, so every client built after it is mocked; the
+  application's client is built at context start, which is why the test has to
+  build its own.
+- **Scope discipline (Q6):** *"there is an issue to treat it later on an
+  error boundary"* — #34 owns 404/503, so #33 ships the happy path on purpose.
+- **Two tests, two jobs (Q7):** the endpoint test checks that the route and
+  the JSON contract are wired end to end; the service test checks the fetch
+  itself.
+
+### What confused me / what I still don't understand
+
+- **Q1 — "keep the http calls in the controller … it would be better to
+  create an endpoint that would do everything"** — inverted for this
+  codebase: the HTTP call lives in `PokemonService`, and Plan.md §III puts it
+  there on purpose (`PokemonService.java # no repository: Pokémon are never
+  persisted`). The controller only binds the path variable. Concretely, if
+  `@Cacheable` sat on the controller method, `PokemonControllerTest` would
+  become cache-order-dependent: a cached hit means no outbound request, so
+  `pokeApiServer.verify()` fails for a reason unrelated to the code under
+  test. And "one endpoint that would do everything" would put transport, cache
+  and HTTP status in one class — the file #34 and #35 would then both have to
+  edit.
+- **Q2 — right on placement and key; the part not covered:** if the fetch
+  lived in the controller, the MockMvc test would be the *only* coverage of
+  it, and #35 could only be verified through HTTP.
+- **Q3 — mechanism described, cost unstated:** the trade-off accepted is a
+  second `@Primary` `RestClient` plus a string-literal `@DependsOn` — hidden
+  coupling and a context that dies if the bean is renamed — bought to keep
+  production code untouched (no `@Lazy` added just to make a test possible).
+- **Q4 — "possibly would not compile"**: it would not. `@DependsOn` takes a
+  `String`, so a renamed bean compiles fine and blows up at context startup
+  instead. Deleting `@DependsOn` is worse than a clean failure — see the
+  experiment above: the test fails *away from the mock*, against the real
+  PokéAPI, and only `verify()` notices.
+- **Q5 — "there would be a problem with the caching … specifications made
+  on plan"**: yes, GLOSSARY → Cache. The concrete symptom nobody would catch:
+  `.trim().toLowerCase()` merges `"Pikachu"` and `"pikachu"` into one key, no
+  test sends mixed case, so CI stays green while the cache silently stops
+  obeying *"we do not normalize"*.
+- **Q6 — the chain the answer didn't state:** PokéAPI 404 →
+  `RestClient.retrieve()` throws `HttpClientErrorException$NotFound` (a
+  `RestClientException`) → there is no `@ControllerAdvice` yet → nothing
+  handles it → the container turns the unhandled exception into a 500. That is
+  the gap #34 closes.
+- **Q7 — "neither will check … if there is a problem in how it was called"**:
+  `PokemonServiceTest` does exactly that —
+  `expect(requestTo(BASE_URL + "pokemon/25"))` plus `verify()` asserts the
+  URL. What neither checks: the cache (#35), the error paths (#34), and
+  whether live PokéAPI still matches our fixture.
