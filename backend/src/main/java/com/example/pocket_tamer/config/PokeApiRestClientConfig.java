@@ -23,6 +23,11 @@ public class PokeApiRestClientConfig {
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
     private static final Duration READ_TIMEOUT = Duration.ofSeconds(10);
 
+    /**
+     * Builder for the one PokéAPI client: base URL plus the timeouts that
+     * make a hung PokéAPI fail as an exception (#34) instead of hanging the
+     * caller forever.
+     */
     @Bean
     public RestClient.Builder pokeApiRestClientBuilder(
             @Value("${pokeapi.base-url}") String baseUrl) {

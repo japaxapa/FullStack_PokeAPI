@@ -95,8 +95,10 @@ class PokemonControllerTest {
         mockMvc.perform(get("/api/pokemon/missingno"))
                 .andExpect(status().isNotFound())
                 .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("about:blank"))
                 .andExpect(jsonPath("$.status").value(404))
-                .andExpect(jsonPath("$.title").value("Pokémon not found"));
+                .andExpect(jsonPath("$.title").value("Pokémon not found"))
+                .andExpect(jsonPath("$.detail").value("No Pokémon matches that name or id."));
 
         pokeApiServer.verify();
     }
@@ -115,8 +117,11 @@ class PokemonControllerTest {
         mockMvc.perform(get("/api/pokemon/pikachu"))
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("about:blank"))
                 .andExpect(jsonPath("$.status").value(503))
-                .andExpect(jsonPath("$.title").value("PokéAPI unavailable"));
+                .andExpect(jsonPath("$.title").value("PokéAPI unavailable"))
+                .andExpect(jsonPath("$.detail")
+                        .value("The Pokémon data source is unavailable or timed out. Try again later."));
 
         pokeApiServer.verify();
     }
