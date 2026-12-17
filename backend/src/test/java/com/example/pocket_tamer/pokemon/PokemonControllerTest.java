@@ -127,6 +127,28 @@ class PokemonControllerTest {
     }
 
     /**
+     * PokéAPI up but answering 5xx is "no usable answer" just like a
+     * timeout, so it becomes our 503 too instead of falling through to a
+     * bare 500 (#34).
+     */
+    @Test
+    void pokeApiServerErrorIsA503Problem() throws Exception {
+        pokeApiServer.expect(requestTo(baseUrl + "pokemon/pikachu"))
+                .andRespond(withStatus(HttpStatus.INTERNAL_SERVER_ERROR));
+
+        mockMvc.perform(get("/api/pokemon/pikachu"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("about:blank"))
+                .andExpect(jsonPath("$.status").value(503))
+                .andExpect(jsonPath("$.title").value("PokéAPI unavailable"))
+                .andExpect(jsonPath("$.detail")
+                        .value("The Pokémon data source is unavailable or timed out. Try again later."));
+
+        pokeApiServer.verify();
+    }
+
+    /**
      * The application's {@code RestClient} bean is built when the context starts,
      * so it can't be mocked after the fact. This configuration builds a second
      * client — the one {@code PokemonService} injects, because it is {@code @Primary}
