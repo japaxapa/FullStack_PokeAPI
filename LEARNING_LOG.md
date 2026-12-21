@@ -830,3 +830,103 @@ Evidence: full suite `Tests run: 17, Failures: 0, Errors: 0`.
   `expect(requestTo(BASE_URL + "pokemon/25"))` plus `verify()` asserts the
   URL. What neither checks: the cache (#35), the error paths (#34), and
   whether live PokéAPI still matches our fixture.
+
+## 2026-12-21 — Error handling for the search endpoint (issue #34)
+
+### What I did
+
+Closed the gap #33 documented (LEARNING_LOG Q6): with no error boundary,
+PokéAPI's 404 and any transport failure escaped as unhandled exceptions and
+the container answered 500. New `web/PokeApiErrorAdvice`
+(`@RestControllerAdvice`, plus `package-info.java` to match the other
+packages) translates at the HTTP boundary: `HttpClientErrorException.NotFound`
+→ our 404; `ResourceAccessException` + `HttpServerErrorException` on **one**
+handler → our 503 — both RFC 7807 `ProblemDetail` bodies
+(`application/problem+json`, with `type`/`status`/`title`/`detail` all
+asserted). Anything it doesn't know still falls through to the default 500
+catch-all, deliberately.
+
+Because "timeout → 503" can't fire without a timeout, `PokeApiRestClientConfig`
+now bounds the client: 5s connect (on the JDK `HttpClient` — Spring 7's
+`JdkClientHttpRequestFactory` lost `setConnectTimeout`, checked with `javap`)
+and 10s read (on the factory).
+
+Test seam agreed up front: HTTP boundary only — `PokemonControllerTest` +3
+tests (404 path, `SocketTimeoutException` path, upstream-5xx path), each
+asserting status, content type and the full problem-detail body. No config
+test: no public getter, and reflection would couple to Spring's internals.
+
+Two-axis code review found one real gap — upstream 5xx fell through to a bare
+500, fixed in `96d33a2` — plus assertion/javadoc nits (`2caefe5`).
+
+Commits: `158a31a` (advice + red→green tests), `008c82e` (timeouts),
+`2caefe5` (review fixes), `96d33a2` (5xx → 503). PR: #66.
+Evidence: full suite `Tests run: 20, Failures: 0, Errors: 0`.
+
+### What went wrong
+
+- First 503 test didn't compile, verbatim:
+  `PokemonControllerTest.java:[113,43] incompatible types: org.springframework.web.client.ResourceAccessException cannot be converted to java.io.IOException`
+  — `MockRestResponseCreators.withException(...)` takes an `IOException`.
+  Turned out more faithful: a real timeout is a checked
+  `SocketTimeoutException` that RestClient wraps, so the test throws what
+  production throws.
+- Red run, verbatim (both paths):
+  `jakarta.servlet.ServletException: Request processing failed: org.springframework.web.client.HttpClientErrorException$NotFound: 404 Not Found: [no body]`
+  and `... ResourceAccessException: I/O error ... Read timed out` — in
+  MockMvc an unhandled exception doesn't become a 500 response, it throws
+  out of `perform()`.
+- `gh issue list --jq '[.[] | "#\(.number) \(.title)"]'` →
+  `unknown argument "\(.title)]"` — third time PowerShell split the jq
+  expression on spaces (same gotcha as #33); dropped `--jq` and read raw JSON.
+- Inserting the 5xx test failed with `Found 3 matches for oldString` —
+  every test ends in the same `verify(); } /**` shape; anchored on the
+  unique `$.detail` assertion instead.
+
+### What I learned
+
+- **A generic catch masks the specific error** (Q4): catching all 4xx would
+  answer "Pokémon not found" for a 400 — our own broken request — hiding
+  the bug behind a plausible answer. `NotFound` only, because that status
+  is genuinely PokéAPI's answer.
+- **Different mechanisms, one client meaning** (Q5): timeout/refused and
+  upstream 5xx fail differently, but for the caller both mean "no usable
+  answer" — one handler, one body, one status.
+- **No configured timeout means waiting forever** (Q2): the client had no
+  connect or read bound at all, so a hung PokéAPI would hang the request —
+  the handler alone would never fire.
+- **A mocked seam answers instantly** (Q6): with the transport mocked the
+  response is immediate — which is exactly why the timeout can't be
+  observed there.
+
+### What confused me / what I still don't understand
+
+- **Q1 — the exact chain, and the name of the missing piece:** I said "no
+  checking for errors" and guessed "middleware or try-catch". I couldn't
+  state the mechanics: `retrieve()` doesn't return the error, it **throws**
+  `HttpClientErrorException$NotFound`; Spring looks for a matching
+  `@ExceptionHandler`, none exists, `DispatcherServlet` rethrows, the
+  container turns that into the 500. My "try-catch" guess was the right
+  shape — `@RestControllerAdvice` *is* that try-catch, kept out of the
+  controller — but I didn't know the annotation or the resolution order.
+- **Q2 — I answered about production, not the tests:** I said it would
+  "keep on waiting endlessly or wait until a set timeout that exists as
+  default config". There is no default — that's why the constants exist.
+  The point I missed: the suite would stay **green**, 20/20, because the
+  mocked seam cannot see config. This change is verified by review, not by
+  tests; that's the accepted trade-off of the seam.
+- **Q3 — the cost half:** I gave the gain ("the controller not having any
+  rules") but "the error handling will be the same" only restates the
+  mechanism. The accepted cost: the advice matches on exception type alone
+  and cannot know which controller threw — when a second controller lands,
+  its own 404 will answer "Pokémon not found" until we scope or refine it.
+- **Q5 — why 503 and not 502:** I restated the choice but didn't justify
+  the status. 502 Bad Gateway is proxy vocabulary — we're the application,
+  not a proxy; 503 is the app-level "my dependency is unavailable, retry
+  later" signal clients already back off on.
+- **Q6 — the two rejected tests:** I had the core ("mocked → instant
+  answer → need the real call") but not why we didn't do it: reflection on
+  `JdkClientHttpRequestFactory` is impossible anyway (no public getters)
+  and would couple the test to Spring's internals; a real slow server costs
+  real seconds and timing flakiness. Left standing: config verified by
+  review only.
