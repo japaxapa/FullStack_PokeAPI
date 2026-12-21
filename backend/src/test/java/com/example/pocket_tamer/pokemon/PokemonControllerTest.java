@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.example.pocket_tamer.support.MockedPokeApiConfiguration;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.SocketTimeoutException;
@@ -19,16 +20,13 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.DependsOn;
-import org.springframework.context.annotation.Primary;
+import org.springframework.cache.CacheManager;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.web.client.RestClient;
 
 /**
  * Hits {@code GET /api/pokemon/{nameOrId}} through the whole path — controller,
@@ -37,6 +35,7 @@ import org.springframework.web.client.RestClient;
  */
 @SpringBootTest
 @AutoConfigureMockMvc
+@Import(MockedPokeApiConfiguration.class)
 class PokemonControllerTest {
 
     @Autowired
@@ -45,12 +44,22 @@ class PokemonControllerTest {
     @Autowired
     private MockRestServiceServer pokeApiServer;
 
+    @Autowired
+    private CacheManager cacheManager;
+
     @Value("${pokeapi.base-url}")
     private String baseUrl;
 
+    /**
+     * The service caches by name or id (#35), so without this a test that runs
+     * after another one asking for the same Pokémon would be served from the
+     * cache, expect no upstream call, and fail for a reason that has nothing
+     * to do with what it is testing.
+     */
     @BeforeEach
-    void resetPokeApiServer() {
+    void resetSharedState() {
         pokeApiServer.reset();
+        cacheManager.getCache("pokemon").clear();
     }
 
     @Test
@@ -146,30 +155,6 @@ class PokemonControllerTest {
                         .value("The Pokémon data source is unavailable or timed out. Try again later."));
 
         pokeApiServer.verify();
-    }
-
-    /**
-     * The application's {@code RestClient} bean is built when the context starts,
-     * so it can't be mocked after the fact. This configuration builds a second
-     * client — the one {@code PokemonService} injects, because it is {@code @Primary}
-     * — on top of a builder already bound to a {@link MockRestServiceServer}.
-     * {@code @DependsOn} orders bean creation: the binding has to happen before
-     * the client is built.
-     */
-    @TestConfiguration
-    static class MockedPokeApi {
-
-        @Bean
-        MockRestServiceServer pokeApiServer(RestClient.Builder builder) {
-            return MockRestServiceServer.bindTo(builder).build();
-        }
-
-        @Bean
-        @Primary
-        @DependsOn("pokeApiServer")
-        RestClient mockedPokeApiRestClient(RestClient.Builder builder) {
-            return builder.build();
-        }
     }
 
     /** The saved PokéAPI payload {@code PokemonResponseMapperTest} asserts against. */

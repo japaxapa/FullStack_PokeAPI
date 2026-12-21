@@ -19,7 +19,7 @@ fair-use policy; teams are stored in PostgreSQL.
 | Persistence | Spring Data JPA, PostgreSQL 16 |
 | Migrations | Liquibase (YAML changelogs under `backend/src/main/resources/db/changelog/`) |
 | Validation | Spring Boot Validation |
-| Caching | Spring Cache, Caffeine (planned — not yet wired) |
+| Caching | Spring Cache, Caffeine (500 entries, 24h TTL) |
 | Boilerplate reduction | Lombok |
 | Build | Maven (wrapper committed) |
 | Testing | JUnit 5, Spring Boot Test |
