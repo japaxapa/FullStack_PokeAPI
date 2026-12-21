@@ -1,12 +1,11 @@
 package com.example.pocket_tamer.pokemon.client;
 
+import static com.example.pocket_tamer.support.TestFixtures.readFixture;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.example.pocket_tamer.pokemon.dto.PokemonDTO;
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
 import tools.jackson.core.JacksonException;
 
@@ -122,12 +121,5 @@ class PokemonResponseMapperTest {
         assertThatThrownBy(() -> mapper.toDto(json))
                 .isInstanceOf(InvalidPokemonResponseException.class)
                 .hasMessageContaining("\"id\"");
-    }
-
-    private String readFixture(String resourcePath) throws IOException {
-        try (InputStream in = getClass().getResourceAsStream(resourcePath)) {
-            assertThat(in).as("fixture %s on classpath", resourcePath).isNotNull();
-            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
-        }
     }
 }

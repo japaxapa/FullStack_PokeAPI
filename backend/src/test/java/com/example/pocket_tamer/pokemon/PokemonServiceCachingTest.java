@@ -1,5 +1,6 @@
 package com.example.pocket_tamer.pokemon;
 
+import static com.example.pocket_tamer.support.TestFixtures.readFixture;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
@@ -7,8 +8,6 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import com.example.pocket_tamer.pokemon.dto.PokemonDTO;
 import com.example.pocket_tamer.support.MockedPokeApiConfiguration;
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -16,6 +15,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.cache.CacheManager;
+import org.springframework.cache.caffeine.CaffeineCache;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.ExpectedCount;
@@ -27,10 +27,11 @@ import org.springframework.test.web.client.MockRestServiceServer;
  * the whole reason the cache exists.
  *
  * <p>Runs in the real application context, so it also proves the two halves of
- * #35 are actually wired: {@code @EnableCaching} is on, and the Caffeine spec
- * in {@code application.properties} is what got configured. Only the outbound
- * call to PokéAPI is mocked, and it is <em>counted</em> — a cache that does
- * nothing fails this test with a counter of 2, not with a green run.
+ * #35 are actually wired: {@code @EnableCaching} is on (without it there is no
+ * {@link CacheManager} bean to inject at all) and the Caffeine spec in
+ * {@code application.properties} is the one applied to the cache. Only the
+ * outbound call to PokéAPI is mocked, and it is <em>counted</em> — a cache
+ * that does nothing fails this test with a counter of 2, not with a green run.
  */
 @SpringBootTest
 @Import(MockedPokeApiConfiguration.class)
@@ -53,9 +54,9 @@ class PokemonServiceCachingTest {
      * classes — every test here has to start from an empty one.
      */
     @BeforeEach
-    void startFromAnEmptyCache() {
+    void resetMockAndClearCache() {
         pokeApiServer.reset();
-        cacheManager.getCache("pokemon").clear();
+        cacheManager.getCache(PokemonService.CACHE_NAME).clear();
     }
 
     /**
@@ -98,11 +99,19 @@ class PokemonServiceCachingTest {
         pokeApiServer.verify();
     }
 
-    /** The saved PokéAPI payload {@code PokemonResponseMapperTest} asserts against. */
-    private String readFixture(String resourcePath) throws IOException {
-        try (InputStream in = getClass().getResourceAsStream(resourcePath)) {
-            assertThat(in).as("fixture %s on classpath", resourcePath).isNotNull();
-            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
-        }
+    /**
+     * The spec in {@code application.properties} (500 entries, 24h TTL) is the
+     * second half of #35's goal — it is what makes the cache bounded instead
+     * of growing forever, so it is read back off the cache itself rather than
+     * off the property file it came from.
+     */
+    @Test
+    void caffeineSpecFromApplicationPropertiesIsApplied() {
+        CaffeineCache cache = (CaffeineCache) cacheManager.getCache(PokemonService.CACHE_NAME);
+        var policy = cache.getNativeCache().policy();
+
+        assertThat(policy.eviction()).isPresent();
+        assertThat(policy.eviction().orElseThrow().getMaximum()).isEqualTo(500);
+        assertThat(policy.expireAfterWrite()).isPresent();
     }
 }

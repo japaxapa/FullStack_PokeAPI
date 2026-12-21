@@ -1,5 +1,6 @@
 package com.example.pocket_tamer.pokemon;
 
+import static com.example.pocket_tamer.support.TestFixtures.readFixture;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
@@ -9,8 +10,6 @@ import com.example.pocket_tamer.pokemon.client.InvalidPokemonResponseException;
 import com.example.pocket_tamer.pokemon.client.PokemonResponseMapper;
 import com.example.pocket_tamer.pokemon.dto.PokemonDTO;
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
@@ -70,13 +69,5 @@ class PokemonServiceTest {
         assertThatThrownBy(() -> pokemonService.getPokemon("pikachu"))
                 .isInstanceOf(InvalidPokemonResponseException.class);
         pokeApiServer.verify();
-    }
-
-    /** The saved PokéAPI payload {@code PokemonResponseMapperTest} asserts against. */
-    private String readFixture(String resourcePath) throws IOException {
-        try (InputStream in = getClass().getResourceAsStream(resourcePath)) {
-            assertThat(in).as("fixture %s on classpath", resourcePath).isNotNull();
-            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
-        }
     }
 }

@@ -1,5 +1,7 @@
 package com.example.pocket_tamer.pokemon;
 
+import static com.example.pocket_tamer.support.TestFixtures.readFixture;
+import static com.example.pocket_tamer.support.TestFixtures.readFixture;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withException;
@@ -11,10 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.example.pocket_tamer.support.MockedPokeApiConfiguration;
-import java.io.IOException;
-import java.io.InputStream;
 import java.net.SocketTimeoutException;
-import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -57,9 +56,9 @@ class PokemonControllerTest {
      * to do with what it is testing.
      */
     @BeforeEach
-    void resetSharedState() {
+    void resetMockAndClearCache() {
         pokeApiServer.reset();
-        cacheManager.getCache("pokemon").clear();
+        cacheManager.getCache(PokemonService.CACHE_NAME).clear();
     }
 
     @Test
@@ -155,13 +154,5 @@ class PokemonControllerTest {
                         .value("The Pokémon data source is unavailable or timed out. Try again later."));
 
         pokeApiServer.verify();
-    }
-
-    /** The saved PokéAPI payload {@code PokemonResponseMapperTest} asserts against. */
-    private String readFixture(String resourcePath) throws IOException {
-        try (InputStream in = getClass().getResourceAsStream(resourcePath)) {
-            assertThat(in).as("fixture %s on classpath", resourcePath).isNotNull();
-            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
-        }
     }
 }

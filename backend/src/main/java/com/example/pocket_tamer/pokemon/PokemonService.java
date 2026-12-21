@@ -16,6 +16,13 @@ import org.springframework.web.client.RestClient;
 @Service
 public class PokemonService {
 
+    /**
+     * Name of the cache {@link #getPokemon} reads and fills — the single
+     * spelling of it, so the annotation and anything reaching for the cache
+     * by name cannot drift apart.
+     */
+    public static final String CACHE_NAME = "pokemon";
+
     private final RestClient pokeApiRestClient;
     private final PokemonResponseMapper mapper;
 
@@ -42,7 +49,7 @@ public class PokemonService {
      * @throws org.springframework.web.client.RestClientException if PokéAPI is
      *                                  unreachable or answers with an error
      */
-    @Cacheable(cacheNames = "pokemon", key = "#nameOrId")
+    @Cacheable(cacheNames = CACHE_NAME, key = "#nameOrId")
     public PokemonDTO getPokemon(String nameOrId) {
         String json = pokeApiRestClient.get()
                 .uri("pokemon/{nameOrId}", nameOrId)
