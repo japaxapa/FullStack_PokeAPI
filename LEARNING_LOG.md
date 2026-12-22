@@ -930,3 +930,139 @@ Evidence: full suite `Tests run: 20, Failures: 0, Errors: 0`.
   and would couple the test to Spring's internals; a real slow server costs
   real seconds and timing flakiness. Left standing: config verified by
   review only.
+
+## 2026-12-22 — Caching: @EnableCaching + @Cacheable (issue #35)
+
+### What I did
+
+Turned on the cache `application.properties` had been configuring into
+nothing. `spring.cache.type=caffeine` plus `spring.cache.caffeine.spec`
+(500 entries / 24h TTL) only decide *which store* to build; without
+`@EnableCaching` nothing reads a `@Cacheable` — and, measured rather than
+assumed, no `CacheManager` bean exists to inject at all.
+`PokemonService.getPokemon`, the only method that calls PokéAPI, now carries
+`@Cacheable(cacheNames = CACHE_NAME, key = "#nameOrId")`: the key is the name
+or id exactly as the client sent it, no normalization (GLOSSARY.md → Cache).
+
+Three tests in the new `PokemonServiceCachingTest`, each mutation-checked
+instead of taken on trust: an `AtomicInteger` counts upstream calls (two
+lookups of the same name → 1 request); a second test declares two
+expectations, so a normalization merging `"pikachu"`/`"Pikachu"` fails the
+verify; a third reads the Caffeine spec **off the cache**
+(`getMaximum() == 500`, `expireAfterWrite` present) rather than re-reading
+the property file it came from.
+
+Caching is context-wide state, so `PokemonControllerTest` clears it in
+`@BeforeEach` — otherwise a cached hit leaves its upstream expectations
+unsatisfied and the test fails for a reason unrelated to what it tests. The
+mock-PokéAPI seam moved out of that class into
+`support/MockedPokeApiConfiguration` so both Spring tests share it, and the
+fixture reader that had been copy-pasted into four test classes became
+`support/TestFixtures`.
+
+Two-axis code review (Standards / Spec) found no acceptance gap, but flagged
+the duplicated fixture reader, the `"pokemon"` magic literal, and a Javadoc
+claim that the spec was proven when no test proved it — fixed in `d5dd9ea`.
+
+Commits: `c3a32cf` (enable + cacheable + caching tests), `d5dd9ea` (review
+fixes), `11a1705` (duplicate import). PR: #67.
+Evidence: full suite `Tests run: 23, Failures: 0, Errors: 0` (was 20), total
+12.755 s across three Spring contexts.
+
+### What went wrong
+
+- First compile of the spec test, verbatim:
+  `PokemonServiceCachingTest.java:[112,42] cannot find symbol — symbol: method estimatedMaximumSize() location: interface com.github.benmanes.caffeine.cache.Cache<java.lang.Object,java.lang.Object>`
+  — an API Caffeine doesn't have. Second attempt:
+  `symbol: method getMaximumSize() location: interface com.github.benmanes.caffeine.cache.Policy.Eviction<java.lang.Object,java.lang.Object>`
+  — it is `getMaximum()`. Checked with `javap` against `caffeine-3.3.1.jar`
+  instead of guessing a third time.
+- Mutation run (delete `@EnableCaching`), verbatim:
+  `UnsatisfiedDependencyException: ... field 'cacheManager': No qualifying bean of type 'org.springframework.cache.CacheManager' available`
+  — the test dies at wiring, before any assertion, so the counter never gets
+  to report anything. Red, but the message doesn't say "caching is off".
+- Mutation run (delete the spec line): `Tests run: 3, Failures: 1` — the
+  proof that `caffeineSpecFromApplicationPropertiesIsApplied` isn't
+  decorative.
+- My own review-fix commit shipped
+  `import static ...TestFixtures.readFixture;` **twice** in
+  `PokemonControllerTest`. Java compiles duplicate imports, so the suite
+  stayed green; caught by grepping the file, removed in `11a1705`.
+- Rewriting `application.properties` with `Set-Content` during the mutation
+  added a trailing newline — `git diff` exposed it as
+  `\ No newline at end of file` against a file I had said was untouched.
+  `git checkout --` restored it (and the removed spec line with it).
+- `git commit -F - <<'MSG'` →
+  `Especificação de arquivo ausente após o operador de redirecionamento` /
+  `Token '<' reservado para uso futuro`: PowerShell has no heredoc. The
+  message went to a temp file and `git commit -F <file>` instead.
+- `gh issue view 35 --json state,title --jq '.state + " | " + .title'` →
+  `accepts 1 arg(s), received 3` — PowerShell splitting the jq expression
+  again (third time), dropped `--jq` and read the raw JSON.
+
+### What I learned
+
+- **The property picks the store, the annotation switches on the mechanism**
+  (Q1): `spring.cache.*` says *what* to build; `@EnableCaching` installs the
+  interceptor that reads `@Cacheable` and evaluates its `key`. My guess —
+  "enables the customization of caching keys on the method" — pointed at the
+  right area but missed that the two are separate halves: without the
+  annotation there isn't even a `CacheManager` bean to configure.
+- **With one parameter the explicit key changes nothing** (Q2): Spring's
+  default `SimpleKeyGenerator` returns the single argument itself, so
+  `#nameOrId` and the default agree — deleting the SpEL would not fail a
+  single test we own. It is intent made explicit, and it becomes load-bearing
+  the day a second parameter appears or the parameter is renamed (loudly, at
+  the first request).
+- **Placement decides who gets the cache** (Q3): on `PokemonService`, the
+  single door to PokéAPI, every current and future caller is covered; on one
+  controller method only that route would be. The order-dependent `verify()`
+  failure I associated with controller placement happened anyway at service
+  placement — placement doesn't remove that hazard, the cache clear does.
+- **24h TTL is the price of fair-use compliance** (Q4): PokéAPI's policy is
+  the reason the cache exists, species data almost never changes, and we
+  display four fields — so staleness is accepted. "Time-based only" governs
+  `src/main`, where no `@CacheEvict` lives; the `.clear()` in tests is
+  isolation of shared context state, the same job `pokeApiServer.reset()`
+  already does.
+- **The mock can fail the call before your assertion runs** (Q7):
+  `ExpectedCount.once()` throws `No more calls expected.` from inside the
+  second `getPokemon` — the test still fails when caching is broken, but with
+  the mock's message instead of
+  `upstream calls for two lookups of the same name`. That is why the counter
+  is `manyTimes()`: count every request, let the assertion judge.
+
+### What confused me / what I still don't understand
+
+- **Q1 — the piece I couldn't name:** I said the annotation "may be more
+  specific on where and how it activates the caching". It is not about
+  *where* — placement is `@Cacheable`'s job — it is *whether*: no
+  `@EnableCaching`, no interceptor, no `CacheManager`. Config and annotation
+  are two halves that both have to be present.
+- **Q2 — what I feared was wrong:** I thought the key would collapse so that
+  "the calling would always get the same cache", every Pokémon sharing one
+  entry. The default generator keys on *all* arguments, so entries stay
+  separate; what is lost without `key =` is documentation, not correctness.
+  And no test catches its removal — that gap is real and accepted.
+- **Q3 — right instinct, wrong consequence:** "the controller is just the
+  http request" is the separation argument, but I couldn't state the cost.
+  The client would see no difference at all (same DTO either way); the
+  difference is coverage — one route vs every caller — plus GLOSSARY putting
+  the rule on the service.
+- **Q5 — two reasons, I gave one fuzzy one:** I said "there was no way to
+  call the method". Precisely: (1) nothing enabled caching, so no annotation
+  was ever read; (2) `PokemonDTO` is a record, not a bean, so nothing ever
+  proxied it. Either alone is fatal — and (2) is why fixing only (1) would
+  not have helped.
+- **Q6 — `@DependsOn`, still open:** I had the two-instance idea (one
+  always-connected client, one mocked) but not why order is load-bearing. The
+  `RestClient` bean is *built* at context start and captures its request
+  factory then; `bindTo` only affects builders, so binding must precede the
+  build. Delete `@DependsOn` and the client can be built first, capture the
+  real factory and silently talk to live pokeapi.co — the #33 experiment
+  where every assertion passed and only `verify()` noticed.
+- **Q7 — I reasoned about a retry that doesn't exist:** I said "there is a
+  retry to fetch on a failure of the request". Nothing here retries; the two
+  calls are two independent client requests, and the second is served from
+  memory. The real question was *who* reports a failure — the mock's count
+  or our assertion.
